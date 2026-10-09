@@ -1,0 +1,9 @@
+node_modules
+dist
+.netlify
+.tanstack
+.output
+.nitro
+.env
+.playwright-mcp
+.node_modules.lock

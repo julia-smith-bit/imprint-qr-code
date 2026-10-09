@@ -1,0 +1,159 @@
+import { useId, useRef, useState, type ReactNode } from "react";
+import { ImagePlus, X } from "lucide-react";
+import { Label } from "@/components/ui/label";
+import { readImageFile } from "@/lib/qr-client";
+import { cn } from "@/lib/utils";
+
+const ACCEPT = "image/png,image/jpeg,image/webp,image/svg+xml,image/gif";
+
+/** Reads a picked/dropped file into a storable data URL, reporting errors. */
+export function useImagePicker(
+  limits: { max: number; maxChars: number },
+  onImage: (dataUrl: string) => void,
+) {
+  const [error, setError] = useState<string | null>(null);
+  async function pick(file: File) {
+    setError(null);
+    try {
+      onImage(await readImageFile(file, limits));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not read that image.");
+    }
+  }
+  return { error, setError, pick };
+}
+
+/** Hidden file input + a click/drop target; `children` renders the target. */
+export function ImageInput({
+  onFile,
+  className,
+  label,
+  children,
+}: {
+  onFile: (file: File) => void;
+  className?: string;
+  label?: string;
+  children: (state: { dragging: boolean; inputId: string }) => ReactNode;
+}) {
+  const inputId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  return (
+    <>
+      <input
+        ref={inputRef}
+        id={inputId}
+        type="file"
+        accept={ACCEPT}
+        className="sr-only"
+        aria-label={label}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) onFile(file);
+          // Allow picking the same file again after removing it.
+          event.target.value = "";
+        }}
+      />
+      <label
+        htmlFor={inputId}
+        onDragEnter={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          const file = event.dataTransfer.files[0];
+          if (file) onFile(file);
+        }}
+        className={cn("cursor-pointer", className)}
+      >
+        {children({ dragging, inputId })}
+      </label>
+    </>
+  );
+}
+
+/** Logo upload well: the preview keeps the logo's own shape (no cropping). */
+export function LogoDrop({
+  label,
+  hint,
+  preview,
+  limits,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  preview: string | null;
+  limits: { max: number; maxChars: number };
+  onChange: (upload: string | null) => void;
+}) {
+  const labelId = useId();
+  const { error, setError, pick } = useImagePicker(limits, (dataUrl) => onChange(dataUrl));
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <Label id={labelId}>{label}</Label>
+        {preview ? (
+          <button
+            type="button"
+            onClick={() => {
+              onChange(null);
+              setError(null);
+            }}
+            className="pressable inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <X className="size-4" aria-hidden />
+            Remove
+          </button>
+        ) : null}
+      </div>
+      <ImageInput
+        onFile={(file) => void pick(file)}
+        label={label}
+        className="block"
+      >
+        {({ dragging }) => (
+          <span
+            className={cn(
+              "logo-well pressable",
+              dragging ? "border-foreground bg-card" : null,
+            )}
+          >
+            <span className="flex min-w-0 items-center gap-3">
+              {preview ? (
+                <span className="flex h-14 min-w-14 max-w-32 shrink-0 items-center justify-center rounded-lg bg-background px-2 ring-1 ring-foreground/10">
+                  <img src={preview} alt="" className="max-h-11 max-w-full object-contain" />
+                </span>
+              ) : (
+                <span className="flex size-14 shrink-0 items-center justify-center rounded-lg bg-well text-muted-foreground">
+                  <ImagePlus className="size-5" aria-hidden />
+                </span>
+              )}
+              <span
+                className={cn(
+                  "min-w-0 text-sm",
+                  preview ? "text-foreground" : "text-muted-foreground",
+                )}
+              >
+                {preview ? "Replace logo" : "Drop a logo, or click to upload"}
+                <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span>
+              </span>
+            </span>
+          </span>
+        )}
+      </ImageInput>
+      {error ? (
+        <p className="text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}

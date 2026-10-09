@@ -1,0 +1,17 @@
+{
+  "name": "Imprint",
+  "short_name": "Imprint",
+  "description": "QR codes and link pages, made as you type.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f3efe8",
+  "theme_color": "#f3efe8",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
