@@ -4,7 +4,7 @@ import appCss from "../styles.css?url";
 
 const APP_NAME = "Imprint";
 const APP_DESCRIPTION =
-  "Generate a QR code as you type — a URL, Wi-Fi, a contact, or a page of links — then download a PNG or SVG.";
+  "Generate a QR code as you type — a Link Hub, a contact page, or any text — then download a PNG or SVG.";
 
 export const Route = createRootRoute({
   head: () => ({

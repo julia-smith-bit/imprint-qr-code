@@ -2,8 +2,24 @@ export const DOWNLOAD_WINDOW_MS = 60_000;
 export const DOWNLOAD_MAX = 30;
 /** Link pages autosave while typing, so they get more headroom. */
 export const HUB_SAVE_MAX = 90;
-/** Passcode attempts; codes carry 80 bits, this just stops noisy scripts. */
-export const UNLOCK_MAX = 10;
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * Account limits, counted in the database (see `allowRequestDb`) so every
+ * function instance shares them. Passcodes carry 80 bits, so unlock limits
+ * only stop noisy scripts; account limits stop bulk username squatting.
+ */
+export const DB_LIMITS = {
+  unlock: { max: 10, windowMs: MINUTE_MS },
+  unlockDaily: { max: 50, windowMs: DAY_MS },
+  createAccount: { max: 10, windowMs: HOUR_MS },
+  checkUsername: { max: 60, windowMs: MINUTE_MS },
+  claimUsername: { max: 10, windowMs: HOUR_MS },
+  rotatePasscode: { max: 5, windowMs: HOUR_MS },
+} as const;
 
 type Bucket = { count: number; resetAt: number };
 
@@ -43,11 +59,56 @@ export function allowRequest(
   return { ok: true };
 }
 
+/**
+ * Who is asking, for rate limits. Netlify sets `x-nf-client-connection-ip`
+ * itself, so prefer it: the first `x-forwarded-for` entry is whatever the
+ * client chose to send, which would let a script dodge every limit.
+ */
 export function clientKey(request: Request): string {
+  const netlify = request.headers.get("x-nf-client-connection-ip")?.trim();
+  if (netlify) return netlify;
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
     const first = forwarded.split(",")[0]?.trim();
     if (first) return first;
   }
   return request.headers.get("x-real-ip")?.trim() || "local";
+}
+
+/** The tagged-template query surface of `@/lib/db` (kept local for tests). */
+type SqlTag = <T = Record<string, unknown>>(
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+) => Promise<T[]>;
+
+/**
+ * Fixed-window limit stored in `rate_limits`, atomic under concurrency: one
+ * upsert either opens a fresh window or bumps the count, then returns it.
+ */
+export async function allowRequestDb(
+  sql: SqlTag,
+  key: string,
+  limit: { max: number; windowMs: number },
+  now = Date.now(),
+): Promise<{ ok: true } | { ok: false; retryAfterSec: number }> {
+  const id = key.slice(0, 160) || "anon";
+  const stale = now - limit.windowMs;
+  const rows = await sql<{ count: number | bigint; window_start: number | bigint }>`
+    insert into rate_limits (key, window_start, count)
+    values (${id}, ${now}::bigint, 1)
+    on conflict (key) do update set
+      count = case when rate_limits.window_start <= ${stale}::bigint
+        then 1 else rate_limits.count + 1 end,
+      window_start = case when rate_limits.window_start <= ${stale}::bigint
+        then ${now}::bigint else rate_limits.window_start end
+    returning count, window_start
+  `;
+  // Now and then, drop windows that ended over a day ago.
+  if (Math.random() < 0.02) {
+    await sql`delete from rate_limits where window_start < ${now - DAY_MS * 2}::bigint`;
+  }
+  const row = rows[0];
+  if (!row || Number(row.count) <= limit.max) return { ok: true };
+  const resetAt = Number(row.window_start) + limit.windowMs;
+  return { ok: false, retryAfterSec: Math.max(1, Math.ceil((resetAt - now) / 1000)) };
 }

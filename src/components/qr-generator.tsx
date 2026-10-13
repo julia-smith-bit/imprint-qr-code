@@ -9,7 +9,6 @@ import {
   QrCode,
   Shuffle,
   UserRound,
-  Wifi,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,11 +25,9 @@ import {
   SIZE_MIN,
   SIZE_STEP,
   TEXT_MAX,
-  WIFI_SECURITIES,
   type ErrorLevel,
   type ExportFormat,
   type PayloadKind,
-  type WifiPayload,
   contrastRatio,
   filenameFromKind,
   isLowContrast,
@@ -64,19 +61,16 @@ import { useCreationSync } from "@/components/studio/use-creation-sync";
 import { LinkFields } from "@/components/studio/link-fields";
 import { ContactFields } from "@/components/studio/contact-fields";
 import { PageStatus, PasscodeCallout } from "@/components/studio/page-status";
+import { ClaimUsername, type AccountCreated } from "@/components/studio/claim-username";
 
 const DEFAULT_CONTENT = "https://example.com";
 const DEFAULT_FG = "#1A1814";
 const DEFAULT_BG = "#FFFFFF";
-const EMPTY_WIFI: WifiPayload = {
-  ssid: "",
-  password: "",
-  security: "WPA",
-  hidden: false,
-};
 const HAD_LIBRARY_KEY = "imprint-had-library";
 
 type PreviewStatus = "empty" | "ready" | "error";
+/** undefined: still checking. null: signed out. username null: pre-username library. */
+type Account = { username: string | null } | null | undefined;
 
 /** Where scanned codes should land: the deployed site, never a dev host. */
 function publicOrigin(): string {
@@ -134,9 +128,8 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
   const statusId = useId();
   const contrastId = useId();
 
-  const [kind, setKind] = useState<PayloadKind>("text");
+  const [kind, setKind] = useState<PayloadKind>("links");
   const [text, setText] = useState(DEFAULT_CONTENT);
-  const [wifi, setWifi] = useState<WifiPayload>(EMPTY_WIFI);
   const [fg, setFg] = useState(DEFAULT_FG);
   const [bg, setBg] = useState(DEFAULT_BG);
   const [fgDraft, setFgDraft] = useState(DEFAULT_FG);
@@ -156,20 +149,26 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
   const [contactId, setContactId] = useState<string | null>(null);
   const [linksGen, setLinksGen] = useState(0);
   const [contactGen, setContactGen] = useState(0);
-  const [passcode, setPasscode] = useState<string | null>(null);
+  const [passcode, setPasscode] = useState<{ passcode: string; username: string } | null>(
+    null,
+  );
   const [origin, setOrigin] = useState<string | null>(null);
-  const [unlocked, setUnlocked] = useState<boolean | null>(null);
+  const [account, setAccount] = useState<Account>(undefined);
   const [hadLibrary, setHadLibrary] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const onPasscode = useCallback((code: string) => {
-    setPasscode(code);
-    setUnlocked(true);
+  const onAccount = useCallback((result: AccountCreated) => {
+    setAccount({ username: result.username });
+    if (result.passcode) {
+      setPasscode({ passcode: result.passcode, username: result.username });
+    }
     writeFlag(HAD_LIBRARY_KEY);
   }, []);
 
+  const canSave = Boolean(account?.username);
   const linksSync = useCreationSync({
     active: kind === "links",
+    canSave,
     draft: linksDraft,
     setDraft: setLinksDraft,
     id: linksId,
@@ -178,10 +177,10 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     check: checkLinksDraft,
     request: linksRequest,
     merge: mergeLinksResult,
-    onPasscode,
   });
   const contactSync = useCreationSync({
     active: kind === "vcard",
+    canSave,
     draft: contactDraft,
     setDraft: setContactDraft,
     id: contactId,
@@ -190,21 +189,19 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     check: checkContactDraft,
     request: contactRequest,
     merge: mergeContactResult,
-    onPasscode,
   });
 
   const pageKind = pageKindOf(kind);
   const pageId = pageKind === "links" ? linksId : pageKind === "contact" ? contactId : null;
   const pageUrl =
     pageKind && pageId && origin ? `${origin}${creationPath(pageKind, pageId)}` : null;
-  const content = pageKind ? (pageUrl ?? "") : payloadText(kind, text, wifi);
+  const content = pageKind ? (pageUrl ?? "") : payloadText(kind, text);
   const lowContrast = isLowContrast(fg, bg);
   const ratio = contrastRatio(fg, bg);
   const canDownload =
     status === "ready" && Boolean(dataUrl) && Boolean(svgMarkup) && !lowContrast;
   const nameInput = {
     text,
-    ssid: wifi.ssid,
     name: contactDraft.name,
     title: linksDraft.title,
   };
@@ -216,10 +213,10 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     setHadLibrary(readFlag(HAD_LIBRARY_KEY));
     void getLibrary()
       .then((library) => {
-        setUnlocked(library.unlocked);
+        setAccount(library.unlocked ? { username: library.username } : null);
         if (library.unlocked) writeFlag(HAD_LIBRARY_KEY);
       })
-      .catch(() => setUnlocked(false));
+      .catch(() => setAccount(null));
   }, []);
 
   // /?edit=<id> (from My creations): load that page into its tab.
@@ -367,7 +364,20 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
 
   const sync = pageKind === "links" ? linksSync : contactSync;
   const showWelcomeBack =
-    pageKind !== null && !pageId && unlocked === false && hadLibrary && !passcode;
+    pageKind !== null && !pageId && account === null && hadLibrary && !passcode;
+  const draftReady =
+    pageKind === "links"
+      ? checkLinksDraft(linksDraft).state === "ready"
+      : pageKind === "contact"
+        ? checkContactDraft(contactDraft).state === "ready"
+        : false;
+  // A page is ready to save but there's no account (or no username) yet.
+  const claimMode =
+    draftReady && account !== undefined && !account?.username
+      ? account === null
+        ? ("create" as const)
+        : ("claim" as const)
+      : null;
 
   return (
     <div className="page-shell mx-auto flex w-full max-w-5xl flex-col gap-10 sm:gap-12">
@@ -376,10 +386,15 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
           <p className="text-xs font-medium uppercase tracking-mark text-muted-foreground">
             QR studio
           </p>
-          <Button asChild variant="ghost" size="sm" className="-mr-2 text-muted-foreground">
+          <Button asChild variant="outline">
             <Link to="/library">
               <FolderOpen />
               My creations
+              {account?.username ? (
+                <span className="hidden font-normal text-muted-foreground sm:inline">
+                  @{account.username}
+                </span>
+              ) : null}
             </Link>
           </Button>
         </div>
@@ -387,19 +402,13 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
           Imprint
         </h1>
         <p className="max-w-md text-base text-muted-foreground">
-          Type a URL or Wi-Fi network, or build a contact or links page. The
-          mark updates as you go — then download a PNG or SVG.
+          Build a Link Hub or a contact page, or encode any text. The mark
+          updates as you go — then download a PNG or SVG.
         </p>
       </header>
 
       <div className="studio-grid">
-        <form
-          className="studio-form flex flex-col gap-6"
-          onSubmit={(event) => {
-            event.preventDefault();
-            download("png");
-          }}
-        >
+        <div className="studio-form flex flex-col gap-6">
           <fieldset className="flex flex-col gap-2">
             <legend
               id={kindLegendId}
@@ -408,20 +417,18 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
               Payload
             </legend>
             <div
-              className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+              className="grid grid-cols-3 gap-2"
               role="radiogroup"
               aria-labelledby={kindLegendId}
             >
               {PAYLOAD_KINDS.map((option) => {
                 const selected = option.value === kind;
                 const Icon =
-                  option.value === "wifi"
-                    ? Wifi
+                  option.value === "links"
+                    ? Link2
                     : option.value === "vcard"
                       ? UserRound
-                      : option.value === "links"
-                        ? Link2
-                        : QrCode;
+                      : QrCode;
                 return (
                   <label
                     key={option.value}
@@ -458,7 +465,11 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
           ) : null}
 
           {passcode && pageKind ? (
-            <PasscodeCallout passcode={passcode} onDone={() => setPasscode(null)} />
+            <PasscodeCallout
+              passcode={passcode.passcode}
+              username={passcode.username}
+              onDone={() => setPasscode(null)}
+            />
           ) : null}
 
           {showWelcomeBack ? (
@@ -498,10 +509,6 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
             </div>
           ) : null}
 
-          {kind === "wifi" ? (
-            <WifiFields wifi={wifi} onChange={setWifi} />
-          ) : null}
-
           {kind === "vcard" ? (
             <ContactFields draft={contactDraft} onChange={setContactDraft} />
           ) : null}
@@ -509,6 +516,8 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
           {kind === "links" ? (
             <LinkFields draft={linksDraft} onChange={setLinksDraft} status={linksSync.status} />
           ) : null}
+
+          {claimMode ? <ClaimUsername mode={claimMode} onDone={onAccount} /> : null}
 
           {pageKind ? (
             <PageStatus
@@ -671,7 +680,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
               Higher levels survive scratches and smudges, but hold less data.
             </p>
           </fieldset>
-        </form>
+        </div>
 
         <aside className="studio-preview flex flex-col gap-4 lg:sticky lg:top-8">
           <div className="rounded-2xl bg-card p-4 text-card-foreground shadow-border">
@@ -765,111 +774,6 @@ function DownloadButton({
   );
 }
 
-
-function WifiFields({
-  wifi,
-  onChange,
-}: {
-  wifi: WifiPayload;
-  onChange: (next: WifiPayload) => void;
-}) {
-  const ssidId = useId();
-  const passwordId = useId();
-  const securityId = useId();
-  const hiddenId = useId();
-
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={ssidId}>Network name</Label>
-        <Input
-          id={ssidId}
-          value={wifi.ssid}
-          onChange={(event) =>
-            onChange({ ...wifi, ssid: event.target.value })
-          }
-          placeholder="Cafe Guest"
-          autoComplete="off"
-          spellCheck={false}
-        />
-      </div>
-      <fieldset className="flex flex-col gap-2">
-        <legend
-          id={securityId}
-          className="text-sm font-medium text-foreground"
-        >
-          Security
-        </legend>
-        <div
-          className="grid grid-cols-3 gap-2"
-          role="radiogroup"
-          aria-labelledby={securityId}
-        >
-          {WIFI_SECURITIES.map((option) => {
-            const selected = option.value === wifi.security;
-            return (
-              <label
-                key={option.value}
-                className={cn(
-                  "pressable flex min-h-11 cursor-pointer items-center justify-center rounded-md border px-2 text-sm font-medium duration-quick ease-out",
-                  selected
-                    ? "border-foreground bg-card text-foreground"
-                    : "border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground",
-                )}
-              >
-                <input
-                  type="radio"
-                  name="wifi-security"
-                  value={option.value}
-                  checked={selected}
-                  onChange={() =>
-                    onChange({ ...wifi, security: option.value })
-                  }
-                  className="sr-only"
-                />
-                {option.label}
-              </label>
-            );
-          })}
-        </div>
-      </fieldset>
-      {wifi.security !== "nopass" ? (
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={passwordId}>Password</Label>
-          <Input
-            id={passwordId}
-            type="password"
-            value={wifi.password}
-            onChange={(event) =>
-              onChange({ ...wifi, password: event.target.value })
-            }
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <p className="text-xs text-muted-foreground">
-            The code stores this password in plain text. Anyone who scans it
-            can join.
-          </p>
-        </div>
-      ) : null}
-      <label
-        htmlFor={hiddenId}
-        className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-foreground"
-      >
-        <input
-          id={hiddenId}
-          type="checkbox"
-          checked={wifi.hidden}
-          onChange={(event) =>
-            onChange({ ...wifi, hidden: event.target.checked })
-          }
-          className="size-4 accent-foreground"
-        />
-        Hidden network
-      </label>
-    </div>
-  );
-}
 
 
 function ColorField({

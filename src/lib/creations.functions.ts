@@ -17,13 +17,9 @@ import {
   type PageLayout,
 } from "@/lib/creations";
 import { IMAGE_ID_LENGTH, decodeImageDataUrl, isImageId } from "@/lib/images";
-import {
-  generatePasscode,
-  isPasscodeShape,
-  normalizePasscode,
-  passcodeHash,
-} from "@/lib/library";
-import { HUB_SAVE_MAX, UNLOCK_MAX, allowRequest, clientKey } from "@/lib/rate-limit";
+import { isPasscodeShape, normalizePasscode, passcodeHash } from "@/lib/library";
+import { DB_LIMITS, HUB_SAVE_MAX, allowRequest, clientKey } from "@/lib/rate-limit";
+import { normalizeUsername } from "@/lib/username";
 
 // ---------- shared server helpers (dynamic imports keep them out of the client)
 
@@ -46,8 +42,14 @@ async function session() {
   return getSession();
 }
 
+async function assertSameOrigin() {
+  const guard = await import("@/lib/guard.server");
+  guard.assertSameOrigin();
+}
+
 const LOCKED_MESSAGE =
   "Your 7-day access ended. Unlock My creations with your passcode to keep editing.";
+const NEEDS_ACCOUNT = "Choose a username to save your page.";
 
 type Sql = Awaited<ReturnType<typeof db>>;
 
@@ -116,7 +118,6 @@ export type SaveCreationInput = {
 export type SaveCreationResult = {
   id: string;
   path: string;
-  passcode?: string;
   logoImageId: string | null;
   links: LinkItem[];
 };
@@ -124,6 +125,7 @@ export type SaveCreationResult = {
 export const saveCreation = createServerFn({ method: "POST" })
   .validator((input: SaveCreationInput) => input)
   .handler(async ({ data }): Promise<SaveCreationResult> => {
+    await assertSameOrigin();
     const kind: CreationKind = data.kind === "contact" ? "contact" : "links";
     const layout: PageLayout = isPageLayout(data.layout) ? data.layout : "simple";
 
@@ -170,32 +172,12 @@ export const saveCreation = createServerFn({ method: "POST" })
       throw new Error("Too many saves. Wait a moment and try again.");
     }
 
+    if (data.id && !isCreationId(data.id)) throw new Error("Could not save this page.");
+    // Libraries are only made by createAccount, behind its own limits.
+    const current = await session();
+    if (!current) throw new Error(data.id ? LOCKED_MESSAGE : NEEDS_ACCOUNT);
+    if (!current.username) throw new Error(NEEDS_ACCOUNT);
     const sql = await db();
-    let current = await session();
-    let passcode: string | undefined;
-
-    if (data.id) {
-      if (!isCreationId(data.id)) throw new Error("Could not save this page.");
-      if (!current) throw new Error(LOCKED_MESSAGE);
-    } else if (!current) {
-      // First save without a session: open a new library for this creator.
-      const { startSession } = await import("@/lib/session.server");
-      for (let attempt = 0; attempt < 3 && !current; attempt += 1) {
-        const code = generatePasscode();
-        const libraryId = randomId(CREATION_ID_LENGTH);
-        try {
-          await sql`
-            insert into libraries (id, code_hash)
-            values (${libraryId}, ${await passcodeHash(normalizePasscode(code))})
-          `;
-        } catch {
-          continue; // astronomically unlikely hash/id collision: try again
-        }
-        passcode = code;
-        current = { libraryId, expiresAt: startSession(libraryId) };
-      }
-      if (!current) throw new Error("Could not save this page. Try again.");
-    }
     const libraryId = current.libraryId;
 
     let id: string;
@@ -260,7 +242,7 @@ export const saveCreation = createServerFn({ method: "POST" })
       where creation_id = ${id} and not (id = any(${referenced}::text[]))
     `;
 
-    return { id, path: creationPath(kind, id), passcode, logoImageId, links };
+    return { id, path: creationPath(kind, id), logoImageId, links };
   });
 
 // ---------- public read
@@ -331,7 +313,13 @@ export type LibraryItem = {
 
 export type LibraryState =
   | { unlocked: false }
-  | { unlocked: true; expiresAt: number; creations: LibraryItem[] };
+  | {
+      unlocked: true;
+      /** Null for libraries made before usernames, until one is claimed. */
+      username: string | null;
+      expiresAt: number;
+      creations: LibraryItem[];
+    };
 
 export const getLibrary = createServerFn({ method: "GET" }).handler(
   async (): Promise<LibraryState> => {
@@ -346,6 +334,7 @@ export const getLibrary = createServerFn({ method: "GET" }).handler(
     `;
     return {
       unlocked: true,
+      username: current.username,
       expiresAt: current.expiresAt,
       creations: rows.map((row) => ({
         id: row.id,
@@ -359,26 +348,43 @@ export const getLibrary = createServerFn({ method: "GET" }).handler(
   },
 );
 
+/**
+ * The passcode alone unlocks. The username is optional (it lets password
+ * managers fill the form); when given it must belong to the same library,
+ * and a mismatch gets the same answer as a wrong passcode.
+ */
 export const unlockLibrary = createServerFn({ method: "POST" })
-  .validator((input: { passcode: string }) => input)
-  .handler(async ({ data }): Promise<{ expiresAt: number }> => {
-    if (!allowRequest(await requestKey("unlock"), Date.now(), UNLOCK_MAX).ok) {
-      throw new Error("Too many tries. Wait a minute and try again.");
-    }
+  .validator((input: { passcode: string; username?: string }) => input)
+  .handler(async ({ data }): Promise<{ expiresAt: number; username: string | null }> => {
+    await assertSameOrigin();
+    const { enforceLimit } = await import("@/lib/guard.server");
+    await enforceLimit("unlock", DB_LIMITS.unlock, "Too many tries. Wait a minute and try again.");
+    await enforceLimit(
+      "unlock-daily",
+      DB_LIMITS.unlockDaily,
+      "Too many tries today. Try again tomorrow.",
+    );
     const normalized = normalizePasscode(String(data.passcode ?? "").slice(0, 64));
+    const username = normalizeUsername(String(data.username ?? "").slice(0, 64));
     const mismatch = "That passcode doesn't match any creations.";
     if (!isPasscodeShape(normalized)) throw new Error(mismatch);
     const sql = await db();
-    const rows = await sql<{ id: string }>`
-      select id from libraries where code_hash = ${await passcodeHash(normalized)}
+    const rows = await sql<{ id: string; username: string | null; session_version: number }>`
+      select id, username, session_version from libraries
+      where code_hash = ${await passcodeHash(normalized)}
     `;
     const library = rows[0];
-    if (!library) throw new Error(mismatch);
+    if (!library || (username && library.username !== username)) throw new Error(mismatch);
     const { startSession } = await import("@/lib/session.server");
-    return { expiresAt: startSession(library.id) };
+    return {
+      expiresAt: startSession(library.id, Number(library.session_version)),
+      username: library.username,
+    };
   });
 
+/** Sign out this device only. */
 export const lockLibrary = createServerFn({ method: "POST" }).handler(async () => {
+  await assertSameOrigin();
   const { endSession } = await import("@/lib/session.server");
   endSession();
   return { ok: true };
@@ -409,6 +415,7 @@ export const getCreationForEdit = createServerFn({ method: "GET" })
 export const deleteCreation = createServerFn({ method: "POST" })
   .validator((input: { id: string }) => input)
   .handler(async ({ data }) => {
+    await assertSameOrigin();
     const current = await session();
     if (!current) throw new Error(LOCKED_MESSAGE);
     if (!isCreationId(data.id)) throw new Error("This page doesn't exist.");

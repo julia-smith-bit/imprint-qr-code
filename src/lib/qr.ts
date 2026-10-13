@@ -8,28 +8,12 @@ export const ERROR_LEVELS = [
 export type ErrorLevel = (typeof ERROR_LEVELS)[number]["value"];
 
 export const PAYLOAD_KINDS = [
-  { value: "text", label: "Text" },
-  { value: "wifi", label: "Wi-Fi" },
+  { value: "links", label: "Link Hub" },
   { value: "vcard", label: "Contact" },
-  { value: "links", label: "Links" },
+  { value: "text", label: "Text" },
 ] as const;
 
 export type PayloadKind = (typeof PAYLOAD_KINDS)[number]["value"];
-
-export const WIFI_SECURITIES = [
-  { value: "WPA", label: "WPA/WPA2" },
-  { value: "WEP", label: "WEP" },
-  { value: "nopass", label: "Open" },
-] as const;
-
-export type WifiSecurity = (typeof WIFI_SECURITIES)[number]["value"];
-
-export type WifiPayload = {
-  ssid: string;
-  password: string;
-  security: WifiSecurity;
-  hidden: boolean;
-};
 
 export type VCardPayload = {
   name: string;
@@ -104,21 +88,6 @@ export function isLowContrast(fg: string, bg: string): boolean {
   return contrastRatio(fg, bg) < 3;
 }
 
-function escapeWifi(value: string): string {
-  return value.replace(/([\\;,:"])/g, "\\$1");
-}
-
-export function encodeWifi(input: WifiPayload): string {
-  const ssid = input.ssid.trim();
-  if (!ssid) return "";
-  const parts = [`WIFI:T:${input.security}`, `S:${escapeWifi(ssid)}`];
-  if (input.security !== "nopass") {
-    parts.push(`P:${escapeWifi(input.password)}`);
-  }
-  parts.push(`H:${input.hidden ? "true" : "false"}`);
-  return `${parts.join(";")};;`;
-}
-
 function escapeVCard(value: string): string {
   return value
     .replace(/\\/g, "\\\\")
@@ -151,12 +120,7 @@ export function encodeVCard(input: VCardPayload): string {
 }
 
 /** What the code encodes directly. Contact and Links encode their page URL. */
-export function payloadText(
-  kind: PayloadKind,
-  text: string,
-  wifi: WifiPayload,
-): string {
-  if (kind === "wifi") return encodeWifi(wifi);
+export function payloadText(kind: PayloadKind, text: string): string {
   if (kind === "vcard" || kind === "links") return "";
   return text.trim();
 }
@@ -186,7 +150,6 @@ export function filenameFromContent(
   ext: ExportFormat = "png",
 ): string {
   const trimmed = text.trim();
-  if (trimmed.startsWith("WIFI:")) return `qr-wifi.${ext}`;
   if (trimmed.startsWith("BEGIN:VCARD")) return `qr-contact.${ext}`;
   try {
     const url = new URL(trimmed);
@@ -201,13 +164,9 @@ export function filenameFromContent(
 
 export function filenameFromKind(
   kind: PayloadKind,
-  input: { text: string; ssid: string; name: string; title?: string },
+  input: { text: string; name: string; title?: string },
   ext: ExportFormat,
 ): string {
-  if (kind === "wifi") {
-    const slug = slugPart(input.ssid);
-    return slug ? `qr-wifi-${slug}.${ext}` : `qr-wifi.${ext}`;
-  }
   if (kind === "vcard") {
     const slug = slugPart(input.name);
     return slug ? `qr-contact-${slug}.${ext}` : `qr-contact.${ext}`;

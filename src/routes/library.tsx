@@ -3,18 +3,25 @@ import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { format, formatDistanceToNow } from "date-fns";
 import {
   ArrowLeft,
+  Eye,
+  EyeOff,
   ExternalLink,
   KeyRound,
   Link2,
   Lock,
+  LogOut,
   Pencil,
+  RefreshCw,
   Trash2,
   UserRound,
 } from "lucide-react";
 import { MiniMark, imageSrc } from "@/components/public-page";
+import { ClaimUsername } from "@/components/studio/claim-username";
+import { PasscodeCallout } from "@/components/studio/page-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { lockAllDevices, replacePasscode } from "@/lib/account.functions";
 import {
   deleteCreation,
   getLibrary,
@@ -62,13 +69,24 @@ function LibraryPage() {
           My creations
         </h1>
         <p className="max-w-md text-base text-muted-foreground">
-          Link pages and contact cards you made with Imprint. No account, just
-          your passcode.
+          {library.unlocked && library.username ? (
+            <>
+              Signed in as{" "}
+              <span className="font-medium text-foreground">@{library.username}</span>.
+              Your Link Hubs and contact pages live here.
+            </>
+          ) : (
+            "Link Hubs and contact pages you made with Imprint, unlocked with your passcode."
+          )}
         </p>
       </header>
 
       {library.unlocked ? (
-        <UnlockedLibrary expiresAt={library.expiresAt} creations={library.creations} />
+        <UnlockedLibrary
+          username={library.username}
+          expiresAt={library.expiresAt}
+          creations={library.creations}
+        />
       ) : (
         <UnlockForm />
       )}
@@ -76,11 +94,15 @@ function LibraryPage() {
   );
 }
 
+/** A login form password managers recognize, so a saved passcode fills in. */
 function UnlockForm() {
   const router = useRouter();
+  const usernameId = useId();
   const inputId = useId();
   const hintId = useId();
+  const [username, setUsername] = useState("");
   const [passcode, setPasscode] = useState("");
+  const [visible, setVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -89,7 +111,7 @@ function UnlockForm() {
     setBusy(true);
     setError(null);
     try {
-      await unlockLibrary({ data: { passcode } });
+      await unlockLibrary({ data: { passcode, username } });
       await router.invalidate();
     } catch (err) {
       setError(errorText(err, "Could not unlock. Try again."));
@@ -110,23 +132,64 @@ function UnlockForm() {
         <p className="text-base font-medium text-foreground">Enter your passcode</p>
       </div>
       <div className="flex flex-col gap-2">
+        <Label htmlFor={usernameId}>
+          Username <span className="font-normal text-muted-foreground">(optional)</span>
+        </Label>
+        <div className="relative">
+          <span
+            className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-muted-foreground"
+            aria-hidden
+          >
+            @
+          </span>
+          <Input
+            id={usernameId}
+            name="username"
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+            placeholder="yourname"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            className="pl-7"
+          />
+        </div>
+      </div>
+      <div className="flex flex-col gap-2">
         <Label htmlFor={inputId}>Passcode</Label>
-        <Input
-          id={inputId}
-          value={passcode}
-          onChange={(event) => setPasscode(event.target.value)}
-          placeholder="XXXX-XXXX-XXXX-XXXX"
-          autoComplete="off"
-          autoCapitalize="characters"
-          autoCorrect="off"
-          spellCheck={false}
-          aria-describedby={hintId}
-          aria-invalid={Boolean(error)}
-          className="font-mono uppercase tracking-wider"
-        />
+        <div className="relative">
+          <Input
+            id={inputId}
+            name="password"
+            type={visible ? "text" : "password"}
+            value={passcode}
+            onChange={(event) => setPasscode(event.target.value)}
+            placeholder="XXXX-XXXX-XXXX-XXXX"
+            autoComplete="current-password"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-describedby={hintId}
+            aria-invalid={Boolean(error)}
+            className="pr-12 font-mono uppercase tracking-wider"
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => setVisible((value) => !value)}
+            aria-label={visible ? "Hide passcode" : "Show passcode"}
+            aria-pressed={visible}
+            className="absolute inset-y-0 right-0 text-muted-foreground"
+          >
+            {visible ? <EyeOff /> : <Eye />}
+          </Button>
+        </div>
         <p id={hintId} className="text-xs text-muted-foreground">
-          Imprint showed it when you saved your first page. It unlocks your
-          creations on this device for {SESSION_DAYS} days.
+          Imprint showed it when you created your account. It unlocks your
+          creations on this device for {SESSION_DAYS} days. If you saved it in
+          your password manager, it fills in for you.
         </p>
       </div>
       {error ? (
@@ -142,23 +205,66 @@ function UnlockForm() {
 }
 
 function UnlockedLibrary({
+  username,
   expiresAt,
   creations,
 }: {
+  username: string | null;
   expiresAt: number;
   creations: LibraryItem[];
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<"lock-all" | "replace" | null>(null);
+  const [newPasscode, setNewPasscode] = useState<{ passcode: string; username: string } | null>(
+    null,
+  );
 
   async function lock() {
-    await lockLibrary();
-    await router.invalidate();
+    try {
+      await lockLibrary();
+    } finally {
+      await router.invalidate();
+    }
+  }
+
+  async function lockEverywhere() {
+    const ok = window.confirm(
+      "Lock My creations on every device, this one included? You'll need your passcode to unlock again.",
+    );
+    if (!ok) return;
+    setBusyAction("lock-all");
+    setError(null);
+    try {
+      await lockAllDevices();
+      await router.invalidate();
+    } catch (err) {
+      setError(errorText(err, "Could not lock your devices. Try again."));
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function replace() {
+    const ok = window.confirm(
+      "Get a new passcode? Your current passcode stops working and your other devices are locked. Use this if someone else may know your passcode.",
+    );
+    if (!ok) return;
+    setBusyAction("replace");
+    setError(null);
+    try {
+      const result = await replacePasscode();
+      setNewPasscode({ passcode: result.passcode, username: result.username });
+    } catch (err) {
+      setError(errorText(err, "Could not replace your passcode. Try again."));
+    } finally {
+      setBusyAction(null);
+    }
   }
 
   async function remove(item: LibraryItem) {
-    const name = item.title || (item.kind === "links" ? "this link page" : "this contact");
+    const name = item.title || (item.kind === "links" ? "this Link Hub" : "this contact");
     const ok = window.confirm(
       `Delete “${name}”? Its QR code will stop working. This can't be undone.`,
     );
@@ -177,12 +283,28 @@ function UnlockedLibrary({
 
   return (
     <section className="flex flex-col gap-4">
+      {newPasscode ? (
+        <PasscodeCallout
+          passcode={newPasscode.passcode}
+          username={newPasscode.username}
+          replaced
+          onDone={() => {
+            setNewPasscode(null);
+            void router.invalidate();
+          }}
+        />
+      ) : null}
+
+      {!username ? (
+        <ClaimUsername mode="claim" onDone={() => void router.invalidate()} />
+      ) : null}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
           Unlocked until{" "}
           <ClientTime render={() => format(expiresAt, "MMM d, h:mm a")} />
         </p>
-        <Button type="button" variant="ghost" size="sm" onClick={() => void lock()}>
+        <Button type="button" variant="outline" size="sm" onClick={() => void lock()}>
           <Lock />
           Lock
         </Button>
@@ -228,7 +350,7 @@ function UnlockedLibrary({
                     {item.title || "Untitled"}
                   </span>
                   <span className="block text-sm text-muted-foreground">
-                    {item.kind === "links" ? "Link page" : "Contact"} · edited{" "}
+                    {item.kind === "links" ? "Link Hub" : "Contact"} · edited{" "}
                     <ClientTime
                       render={() =>
                         formatDistanceToNow(new Date(item.updatedAt), { addSuffix: true })
@@ -266,6 +388,40 @@ function UnlockedLibrary({
           ))}
         </ul>
       )}
+
+      <div className="mt-4 flex flex-col gap-3 rounded-2xl bg-card p-4 shadow-border sm:p-5">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-base font-medium text-foreground">Security</h2>
+          <p className="text-sm text-muted-foreground">
+            Think someone else knows your passcode, or signed in on a device you
+            don't use anymore? Lock every device, or replace the passcode.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busyAction !== null}
+            onClick={() => void lockEverywhere()}
+          >
+            <LogOut />
+            Lock on all devices
+          </Button>
+          {username ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busyAction !== null}
+              onClick={() => void replace()}
+            >
+              <RefreshCw />
+              Get a new passcode
+            </Button>
+          ) : null}
+        </div>
+      </div>
     </section>
   );
 }

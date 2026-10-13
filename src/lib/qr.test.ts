@@ -3,49 +3,10 @@ import { describe, it } from "node:test";
 import {
   asciiFilename,
   encodeVCard,
-  encodeWifi,
   filenameFromContent,
   filenameFromKind,
   parseQrExportInput,
 } from "./qr.ts";
-
-describe("encodeWifi", () => {
-  it("builds a WPA payload and escapes reserved characters", () => {
-    assert.equal(
-      encodeWifi({
-        ssid: "Cafe;Net",
-        password: "p@ss;word",
-        security: "WPA",
-        hidden: false,
-      }),
-      "WIFI:T:WPA;S:Cafe\\;Net;P:p@ss\\;word;H:false;;",
-    );
-  });
-
-  it("omits the password on open networks", () => {
-    assert.equal(
-      encodeWifi({
-        ssid: "Guest",
-        password: "ignored",
-        security: "nopass",
-        hidden: true,
-      }),
-      "WIFI:T:nopass;S:Guest;H:true;;",
-    );
-  });
-
-  it("returns empty when the SSID is blank", () => {
-    assert.equal(
-      encodeWifi({
-        ssid: "  ",
-        password: "x",
-        security: "WPA",
-        hidden: false,
-      }),
-      "",
-    );
-  });
-});
 
 describe("encodeVCard", () => {
   it("encodes a contact and prefixes bare URLs", () => {
@@ -71,21 +32,13 @@ describe("filenames", () => {
     );
   });
 
-  it("names wifi and contact marks from the kind", () => {
+  it("names Link Hub and contact marks from the kind", () => {
     assert.equal(
-      filenameFromKind(
-        "wifi",
-        { text: "", ssid: "Cafe Net", name: "" },
-        "png",
-      ),
-      "qr-wifi-cafe-net.png",
+      filenameFromKind("links", { text: "", name: "", title: "Cafe Menu" }, "png"),
+      "qr-cafe-menu.png",
     );
     assert.equal(
-      filenameFromKind(
-        "vcard",
-        { text: "", ssid: "", name: "Ada Lovelace" },
-        "svg",
-      ),
+      filenameFromKind("vcard", { text: "", name: "Ada Lovelace" }, "svg"),
       "qr-contact-ada-lovelace.svg",
     );
   });

@@ -15,9 +15,11 @@ const DEBOUNCE_MS = 700;
  * the page and returns its id, so a second save must never race it (that
  * would create a duplicate page). `generation` changes when the editor is
  * reset or loads another page, so late results for the old page are dropped.
+ * `canSave` holds a ready draft until the creator has an account (username).
  */
 export function useCreationSync<D>(options: {
   active: boolean;
+  canSave: boolean;
   draft: D;
   setDraft: Dispatch<SetStateAction<D>>;
   id: string | null;
@@ -26,7 +28,6 @@ export function useCreationSync<D>(options: {
   check: (draft: D) => DraftCheck;
   request: (id: string | null, draft: D) => SaveCreationInput;
   merge: (current: D, sent: D, result: SaveCreationResult) => D;
-  onPasscode: (passcode: string) => void;
 }) {
   const [status, setStatus] = useState<SyncStatus>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -44,12 +45,11 @@ export function useCreationSync<D>(options: {
     }
     const opts = latest.current;
     const sent = opts.draft;
-    if (!opts.active || opts.check(sent).state !== "ready") return;
+    if (!opts.active || !opts.canSave || opts.check(sent).state !== "ready") return;
     const generation = opts.generation;
     inFlight.current = true;
     try {
       const result = await saveCreation({ data: opts.request(opts.id, sent) });
-      if (result.passcode) latest.current.onPasscode(result.passcode);
       if (latest.current.generation === generation) {
         latest.current.setId(result.id);
         // Point the ref at the new id now, so a queued save updates this page.
@@ -90,12 +90,17 @@ export function useCreationSync<D>(options: {
       return;
     }
     setNote(result.note);
+    if (!options.canSave) {
+      setStatus("idle");
+      setError(null);
+      return;
+    }
     setStatus("saving");
     const timer = window.setTimeout(() => void flush(), DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
     // flush reads everything else through `latest`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [options.active, options.draft, options.generation]);
+  }, [options.active, options.canSave, options.draft, options.generation]);
 
   return { status, error, note };
 }
