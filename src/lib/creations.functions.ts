@@ -47,7 +47,7 @@ async function assertSameOrigin() {
   guard.assertSameOrigin();
 }
 
-const LOCKED_MESSAGE =
+export const LOCKED_MESSAGE =
   "Your 7-day access ended. Unlock My creations with your passcode to keep editing.";
 const NEEDS_ACCOUNT = "Choose a username to save your page.";
 

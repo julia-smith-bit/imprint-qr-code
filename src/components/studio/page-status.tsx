@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
+  ChartColumn,
   Check,
   Copy,
   Download,
@@ -184,6 +185,7 @@ export function PageStatus({
   error,
   note,
   pageUrl,
+  pageId = null,
   localOnly,
   idleHint,
   onNewPage,
@@ -192,6 +194,8 @@ export function PageStatus({
   error: string | null;
   note: string | null;
   pageUrl: string | null;
+  /** The saved page, for its Analytics link. */
+  pageId?: string | null;
   localOnly: boolean;
   idleHint: string;
   onNewPage: () => void;
@@ -224,6 +228,14 @@ export function PageStatus({
               <ExternalLink />
               Open page
             </a>
+          </Button>
+        ) : null}
+        {pageUrl && pageId ? (
+          <Button asChild variant="outline" size="sm">
+            <Link to="/library" search={{ stats: pageId }}>
+              <ChartColumn />
+              Analytics
+            </Link>
           </Button>
         ) : null}
         <Button type="button" variant="outline" size="sm" onClick={onNewPage}>

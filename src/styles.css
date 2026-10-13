@@ -23,6 +23,9 @@
   --color-destructive: #8f2d2d;
   --color-destructive-foreground: #faf8f4;
   --color-well: #e8e2d6;
+  /* Analytics series (validated pair: CVD-safe, >= 3:1 on card). */
+  --color-chart-qr: #285fa0;
+  --color-chart-link: #c8743a;
 
   --radius-sm: 0.375rem;
   --radius-md: 0.625rem;
@@ -181,6 +184,18 @@
   }
 }
 
+/* My creations makes room for the Analytics side panel (560px) on wide
+   screens: the column re-centres in the space left of the panel. */
+.library-column {
+  transition: translate var(--duration-slow) var(--ease-smooth-out);
+}
+
+@media (min-width: 1280px) {
+  .library-column[data-panel-open] {
+    translate: -280px 0;
+  }
+}
+
 @media (min-width: 1024px) {
   .studio-grid {
     grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem);
@@ -207,5 +222,9 @@
 
   .pressable:active:not(:disabled) {
     scale: 1;
+  }
+
+  .library-column {
+    transition: none;
   }
 }

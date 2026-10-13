@@ -42,6 +42,7 @@ import {
   postDownloadForm,
   saveBlob,
 } from "@/lib/qr-client";
+import { qrUrl } from "@/lib/analytics";
 import { creationPath, type CreationKind } from "@/lib/creations";
 import { getCreationForEdit, getLibrary } from "@/lib/creations.functions";
 import {
@@ -195,7 +196,9 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
   const pageId = pageKind === "links" ? linksId : pageKind === "contact" ? contactId : null;
   const pageUrl =
     pageKind && pageId && origin ? `${origin}${creationPath(pageKind, pageId)}` : null;
-  const content = pageKind ? (pageUrl ?? "") : payloadText(kind, text);
+  // The mark carries a scan marker (?s=q) so analytics can tell scans from
+  // shared links; the address shown and copied stays the plain page URL.
+  const content = pageKind ? (pageUrl ? qrUrl(pageUrl) : "") : payloadText(kind, text);
   const lowContrast = isLowContrast(fg, bg);
   const ratio = contrastRatio(fg, bg);
   const canDownload =
@@ -525,6 +528,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
               error={sync.error}
               note={sync.note}
               pageUrl={pageUrl}
+              pageId={pageId}
               localOnly={pageUrl ? isLocalOrigin(pageUrl) : false}
               idleHint={
                 pageKind === "links"

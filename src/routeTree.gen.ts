@@ -11,10 +11,12 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LibraryRouteImport } from './routes/library'
+import { Route as ApiERouteImport } from './routes/api/e'
 import { Route as ApiQrRouteImport } from './routes/api/qr'
 import { Route as CIdRouteImport } from './routes/c/$id'
 import { Route as IIdRouteImport } from './routes/i/$id'
 import { Route as LIdRouteImport } from './routes/l/$id'
+import { Route as ApiStatsIdRouteImport } from './routes/api/stats.$id'
 import { Route as ApiVcardIdRouteImport } from './routes/api/vcard.$id'
 
 const IndexRoute = IndexRouteImport.update({
@@ -25,6 +27,11 @@ const IndexRoute = IndexRouteImport.update({
 const LibraryRoute = LibraryRouteImport.update({
   id: '/library',
   path: '/library',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiERoute = ApiERouteImport.update({
+  id: '/api/e',
+  path: '/api/e',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiQrRoute = ApiQrRouteImport.update({
@@ -47,6 +54,11 @@ const LIdRoute = LIdRouteImport.update({
   path: '/l/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiStatsIdRoute = ApiStatsIdRouteImport.update({
+  id: '/api/stats/$id',
+  path: '/api/stats/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiVcardIdRoute = ApiVcardIdRouteImport.update({
   id: '/api/vcard/$id',
   path: '/api/vcard/$id',
@@ -56,29 +68,35 @@ const ApiVcardIdRoute = ApiVcardIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/library': typeof LibraryRoute
+  '/api/e': typeof ApiERoute
   '/api/qr': typeof ApiQrRoute
   '/c/$id': typeof CIdRoute
   '/i/$id': typeof IIdRoute
   '/l/$id': typeof LIdRoute
+  '/api/stats/$id': typeof ApiStatsIdRoute
   '/api/vcard/$id': typeof ApiVcardIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/library': typeof LibraryRoute
+  '/api/e': typeof ApiERoute
   '/api/qr': typeof ApiQrRoute
   '/c/$id': typeof CIdRoute
   '/i/$id': typeof IIdRoute
   '/l/$id': typeof LIdRoute
+  '/api/stats/$id': typeof ApiStatsIdRoute
   '/api/vcard/$id': typeof ApiVcardIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/library': typeof LibraryRoute
+  '/api/e': typeof ApiERoute
   '/api/qr': typeof ApiQrRoute
   '/c/$id': typeof CIdRoute
   '/i/$id': typeof IIdRoute
   '/l/$id': typeof LIdRoute
+  '/api/stats/$id': typeof ApiStatsIdRoute
   '/api/vcard/$id': typeof ApiVcardIdRoute
 }
 export interface FileRouteTypes {
@@ -86,38 +104,46 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/library'
+    | '/api/e'
     | '/api/qr'
     | '/c/$id'
     | '/i/$id'
     | '/l/$id'
+    | '/api/stats/$id'
     | '/api/vcard/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/library'
+    | '/api/e'
     | '/api/qr'
     | '/c/$id'
     | '/i/$id'
     | '/l/$id'
+    | '/api/stats/$id'
     | '/api/vcard/$id'
   id:
     | '__root__'
     | '/'
     | '/library'
+    | '/api/e'
     | '/api/qr'
     | '/c/$id'
     | '/i/$id'
     | '/l/$id'
+    | '/api/stats/$id'
     | '/api/vcard/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LibraryRoute: typeof LibraryRoute
+  ApiERoute: typeof ApiERoute
   ApiQrRoute: typeof ApiQrRoute
   CIdRoute: typeof CIdRoute
   IIdRoute: typeof IIdRoute
   LIdRoute: typeof LIdRoute
+  ApiStatsIdRoute: typeof ApiStatsIdRoute
   ApiVcardIdRoute: typeof ApiVcardIdRoute
 }
 
@@ -135,6 +161,13 @@ declare module '@tanstack/react-router' {
       path: '/library'
       fullPath: '/library'
       preLoaderRoute: typeof LibraryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/e': {
+      id: '/api/e'
+      path: '/api/e'
+      fullPath: '/api/e'
+      preLoaderRoute: typeof ApiERouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/qr': {
@@ -165,6 +198,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/stats/$id': {
+      id: '/api/stats/$id'
+      path: '/api/stats/$id'
+      fullPath: '/api/stats/$id'
+      preLoaderRoute: typeof ApiStatsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/vcard/$id': {
       id: '/api/vcard/$id'
       path: '/api/vcard/$id'
@@ -178,10 +218,12 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LibraryRoute: LibraryRoute,
+  ApiERoute: ApiERoute,
   ApiQrRoute: ApiQrRoute,
   CIdRoute: CIdRoute,
   IIdRoute: IIdRoute,
   LIdRoute: LIdRoute,
+  ApiStatsIdRoute: ApiStatsIdRoute,
   ApiVcardIdRoute: ApiVcardIdRoute,
 }
 export const routeTree = rootRouteImport

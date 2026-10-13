@@ -10,6 +10,7 @@ import {
   cardLinkClass,
 } from "@/components/public-page";
 import { Button } from "@/components/ui/button";
+import { usePageTracking } from "@/components/use-page-tracking";
 import { getPublicCreation } from "@/lib/creations.functions";
 import { linkHost } from "@/lib/creations";
 import { cn } from "@/lib/utils";
@@ -37,6 +38,7 @@ export const Route = createFileRoute("/c/$id")({
 function ContactPage() {
   const page = Route.useLoaderData();
   const { id } = Route.useParams();
+  const { trackAction } = usePageTracking(id);
 
   if (!page || page.kind !== "contact") {
     return (
@@ -69,6 +71,7 @@ function ContactPage() {
               icon={<Phone className="size-4" aria-hidden />}
               label="Call"
               value={contact.phone}
+              onOpen={() => trackAction("call")}
             />
           ) : null}
           {contact.email ? (
@@ -77,6 +80,7 @@ function ContactPage() {
               icon={<Mail className="size-4" aria-hidden />}
               label="Email"
               value={contact.email}
+              onOpen={() => trackAction("email")}
             />
           ) : null}
           {contact.website ? (
@@ -86,12 +90,13 @@ function ContactPage() {
               icon={<Globe className="size-4" aria-hidden />}
               label="Website"
               value={linkHost(contact.website)}
+              onOpen={() => trackAction("website")}
             />
           ) : null}
         </div>
 
         <Button asChild size="lg" className="w-full">
-          <a href={`/api/vcard/${id}`} download>
+          <a href={`/api/vcard/${id}`} download onClick={() => trackAction("save")}>
             <UserRoundPlus />
             Save contact
           </a>
@@ -107,16 +112,22 @@ function ContactRow({
   label,
   value,
   external = false,
+  onOpen,
 }: {
   href: string;
   icon: ReactNode;
   label: string;
   value: string;
   external?: boolean;
+  onOpen: () => void;
 }) {
   return (
     <a
       href={href}
+      onClick={onOpen}
+      onAuxClick={(event) => {
+        if (event.button === 1) onOpen();
+      }}
       {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
       className={cn(cardLinkClass, "flex min-h-16 items-center gap-4 px-4 py-3")}
     >

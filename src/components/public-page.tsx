@@ -7,8 +7,11 @@ export function PublicPageShell({ children }: { children: ReactNode }) {
   return (
     <main className="page-shell mx-auto flex w-full max-w-md flex-col">
       {children}
-      <footer className="mt-auto flex justify-center pt-12">
+      <footer className="mt-auto flex flex-col items-center gap-3 pt-12">
         <PoweredBy />
+        <p className="text-center text-xs text-muted-foreground">
+          Visits are counted anonymously, without cookies.
+        </p>
       </footer>
     </main>
   );

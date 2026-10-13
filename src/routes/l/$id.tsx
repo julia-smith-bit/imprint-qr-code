@@ -10,6 +10,7 @@ import {
   cardLinkClass,
   imageSrc,
 } from "@/components/public-page";
+import { usePageTracking } from "@/components/use-page-tracking";
 import { getPublicCreation } from "@/lib/creations.functions";
 import { linkHost, type LinkItem, type PageLayout } from "@/lib/creations";
 import { cn } from "@/lib/utils";
@@ -38,6 +39,7 @@ export const Route = createFileRoute("/l/$id")({
 function LinksPage() {
   const page = Route.useLoaderData();
   const { id } = Route.useParams();
+  const { trackClick } = usePageTracking(id);
 
   if (!page || page.kind !== "links") {
     return (
@@ -62,7 +64,12 @@ function LinksPage() {
             )
           }
         />
-        <LinkList pageId={id} links={page.data.links} defaultLayout={page.layout} />
+        <LinkList
+          pageId={id}
+          links={page.data.links}
+          defaultLayout={page.layout}
+          onOpen={trackClick}
+        />
       </div>
     </PublicPageShell>
   );
@@ -74,10 +81,13 @@ function LinkList({
   pageId,
   links,
   defaultLayout,
+  onOpen,
 }: {
   pageId: string;
   links: LinkItem[];
   defaultLayout: PageLayout;
+  /** A link was opened (left or middle click), by its position. */
+  onOpen: (index: number) => void;
 }) {
   const [layout, setLayout] = useState<PageLayout>(defaultLayout);
 
@@ -138,7 +148,7 @@ function LinkList({
         <ul className="grid grid-cols-2 gap-3">
           {links.map((link, index) => (
             <li key={`${link.url}-${index}`} className="min-w-0">
-              <CoverCard link={link} />
+              <CoverCard link={link} onOpen={() => onOpen(index)} />
             </li>
           ))}
         </ul>
@@ -150,6 +160,10 @@ function LinkList({
                 href={link.url}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => onOpen(index)}
+                onAuxClick={(event) => {
+                  if (event.button === 1) onOpen(index);
+                }}
                 className={cn(
                   cardLinkClass,
                   "flex min-h-16 items-center justify-between gap-4 px-5 py-3",
@@ -171,12 +185,16 @@ function LinkList({
   );
 }
 
-function CoverCard({ link }: { link: LinkItem }) {
+function CoverCard({ link, onOpen }: { link: LinkItem; onOpen: () => void }) {
   return (
     <a
       href={link.url}
       target="_blank"
       rel="noopener noreferrer"
+      onClick={onOpen}
+      onAuxClick={(event) => {
+        if (event.button === 1) onOpen();
+      }}
       className={cn(cardLinkClass, "flex h-full flex-col overflow-hidden")}
     >
       <span className="relative block aspect-[3/4] w-full overflow-hidden bg-well">
