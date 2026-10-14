@@ -63,6 +63,8 @@ import { LinkFields } from "@/components/studio/link-fields";
 import { ContactFields } from "@/components/studio/contact-fields";
 import { PageStatus, PasscodeCallout } from "@/components/studio/page-status";
 import { ClaimUsername, type AccountCreated } from "@/components/studio/claim-username";
+import { LinkPanel } from "@/components/studio/page-preview";
+import { Segmented } from "@/components/stats/segmented";
 
 const DEFAULT_CONTENT = "https://example.com";
 const DEFAULT_FG = "#1A1814";
@@ -72,6 +74,13 @@ const HAD_LIBRARY_KEY = "imprint-had-library";
 type PreviewStatus = "empty" | "ready" | "error";
 /** undefined: still checking. null: signed out. username null: pre-username library. */
 type Account = { username: string | null } | null | undefined;
+/** Pages (Link Hub, Contact) preview as the mark or as the page its link opens. */
+type PreviewTab = "qr" | "link";
+
+const PREVIEW_TABS: readonly { value: PreviewTab; label: string }[] = [
+  { value: "qr", label: "QR" },
+  { value: "link", label: "Link" },
+];
 
 /** Where scanned codes should land: the deployed site, never a dev host. */
 function publicOrigin(): string {
@@ -142,6 +151,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
   const [status, setStatus] = useState<PreviewStatus>("empty");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [downloaded, setDownloaded] = useState<ExportFormat | null>(null);
+  const [previewTab, setPreviewTab] = useState<PreviewTab>("qr");
 
   // Pages (Links, Contact): each tab keeps its own draft and saved id.
   const [linksDraft, setLinksDraft] = useState<LinksDraft>(emptyLinksDraft);
@@ -512,16 +522,6 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
             </div>
           ) : null}
 
-          {kind === "vcard" ? (
-            <ContactFields draft={contactDraft} onChange={setContactDraft} />
-          ) : null}
-
-          {kind === "links" ? (
-            <LinkFields draft={linksDraft} onChange={setLinksDraft} status={linksSync.status} />
-          ) : null}
-
-          {claimMode ? <ClaimUsername mode={claimMode} onDone={onAccount} /> : null}
-
           {pageKind ? (
             <PageStatus
               status={sync.status}
@@ -538,6 +538,16 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
               onNewPage={startNewPage}
             />
           ) : null}
+
+          {kind === "vcard" ? (
+            <ContactFields draft={contactDraft} onChange={setContactDraft} />
+          ) : null}
+
+          {kind === "links" ? (
+            <LinkFields draft={linksDraft} onChange={setLinksDraft} status={linksSync.status} />
+          ) : null}
+
+          {claimMode ? <ClaimUsername mode={claimMode} onDone={onAccount} /> : null}
 
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-3">
@@ -687,60 +697,81 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
         </div>
 
         <aside className="studio-preview flex flex-col gap-4 lg:sticky lg:top-8">
-          <div className="rounded-2xl bg-card p-4 text-card-foreground shadow-border">
-            <div
-              className="flex aspect-square items-center justify-center overflow-hidden rounded-lg bg-well"
-              style={status === "ready" ? { backgroundColor: bg } : undefined}
-            >
-              {status === "ready" && dataUrl ? (
-                <img
-                  src={dataUrl}
-                  alt="Generated QR code"
-                  width={size}
-                  height={size}
-                  className="qr-image"
-                  draggable={false}
-                />
-              ) : (
-                <EmptyPreview status={status} />
-              )}
-            </div>
-          </div>
+          {pageKind ? (
+            <Segmented
+              label="Preview"
+              value={previewTab}
+              options={PREVIEW_TABS}
+              onChange={setPreviewTab}
+              className="w-full"
+            />
+          ) : null}
 
-          <div className="flex flex-col gap-2 px-1">
-            <p id={statusId} className="sr-only" aria-live="polite">
-              {status === "ready"
-                ? "QR code updated"
-                : status === "error"
-                  ? errorMessage
-                  : "Enter text to generate a QR code"}
-            </p>
-            {errorMessage ? (
-              <p className="text-sm text-destructive" role="alert">
-                {errorMessage}
-              </p>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                {pageKind ? "Page" : "Specimen"} · {size} px · Level {level}
-              </p>
-            )}
-            <div className="grid gap-2 sm:grid-cols-2">
-              <DownloadButton
-                format="png"
-                ready={canDownload}
-                saved={downloaded === "png"}
-                contrastId={lowContrast ? contrastId : undefined}
-                onDownload={download}
-              />
-              <DownloadButton
-                format="svg"
-                ready={canDownload}
-                saved={downloaded === "svg"}
-                contrastId={lowContrast ? contrastId : undefined}
-                onDownload={download}
-              />
-            </div>
-          </div>
+          {pageKind && previewTab === "link" ? (
+            <LinkPanel
+              pageKind={pageKind}
+              linksDraft={linksDraft}
+              contactDraft={contactDraft}
+              pageUrl={pageUrl}
+            />
+          ) : (
+            <>
+              <div className="rounded-2xl bg-card p-4 text-card-foreground shadow-border">
+                <div
+                  className="flex aspect-square items-center justify-center overflow-hidden rounded-lg bg-well"
+                  style={status === "ready" ? { backgroundColor: bg } : undefined}
+                >
+                  {status === "ready" && dataUrl ? (
+                    <img
+                      src={dataUrl}
+                      alt="Generated QR code"
+                      width={size}
+                      height={size}
+                      className="qr-image"
+                      draggable={false}
+                    />
+                  ) : (
+                    <EmptyPreview status={status} />
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 px-1">
+                <p id={statusId} className="sr-only" aria-live="polite">
+                  {status === "ready"
+                    ? "QR code updated"
+                    : status === "error"
+                      ? errorMessage
+                      : "Enter text to generate a QR code"}
+                </p>
+                {errorMessage ? (
+                  <p className="text-sm text-destructive" role="alert">
+                    {errorMessage}
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    {pageKind ? "Page" : "Specimen"} · {size} px · Level {level}
+                  </p>
+                )}
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <DownloadButton
+                    format="png"
+                    ready={canDownload}
+                    saved={downloaded === "png"}
+                    contrastId={lowContrast ? contrastId : undefined}
+                    onDownload={download}
+                  />
+                  <DownloadButton
+                    format="svg"
+                    ready={canDownload}
+                    saved={downloaded === "svg"}
+                    contrastId={lowContrast ? contrastId : undefined}
+                    onDownload={download}
+                  />
+                </div>
+              </div>
+            </>
+          )}
         </aside>
       </div>
     </div>
