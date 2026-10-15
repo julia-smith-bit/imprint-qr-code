@@ -1,4 +1,4 @@
-import { isCreationId } from "./creations.ts";
+import { isCreationId, isItemId } from "./creations.ts";
 
 /**
  * Page analytics: what a visitor's browser may report, and how the server
@@ -43,7 +43,7 @@ export function hasComparablePeriod(previousStart: string, trackedDay: string): 
 
 export type EventType = "view" | "click" | "action";
 export type EventSource = "qr" | "link";
-export const CONTACT_ACTIONS = ["call", "email", "website", "save"] as const;
+export const CONTACT_ACTIONS = ["call", "email", "website", "save", "map"] as const;
 export type ContactAction = (typeof CONTACT_ACTIONS)[number];
 
 export const RANGE_DAYS = [7, 30, 90] as const;
@@ -67,7 +67,9 @@ export type EventBody = {
   ref?: string;
   /** view: utm_source / utm_medium / utm_campaign from the address. */
   utm?: { s?: string; m?: string; c?: string };
-  /** click: the link's position on the page. */
+  /** click: the tapped item's id (a link or a social profile). */
+  target?: string;
+  /** click: the link's position, for pages loaded before item ids existed. */
   index?: number;
   /** action: what was tapped on a contact page. */
   action?: ContactAction;
@@ -81,6 +83,8 @@ export type CleanEvent = {
   utmSource: string | null;
   utmMedium: string | null;
   utmCampaign: string | null;
+  /** click: the tapped item's id; resolved against the page on the server. */
+  targetId: string | null;
   linkIndex: number | null;
   action: ContactAction | null;
 };
@@ -117,6 +121,7 @@ export function sanitizeEvent(body: unknown, ownHost: string): CleanEvent | null
     utmSource: null,
     utmMedium: null,
     utmCampaign: null,
+    targetId: null,
     linkIndex: null,
     action: null,
   };
@@ -131,9 +136,11 @@ export function sanitizeEvent(body: unknown, ownHost: string): CleanEvent | null
     event.utmCampaign = cleanTag(utm.c);
   } else if (type === "click") {
     const index = raw.index;
-    if (typeof index !== "number" || !Number.isInteger(index)) return null;
-    if (index < 0 || index >= LINK_INDEX_MAX) return null;
-    event.linkIndex = index;
+    const validIndex =
+      typeof index === "number" && Number.isInteger(index) && index >= 0 && index < LINK_INDEX_MAX;
+    event.targetId = isItemId(raw.target) ? raw.target : null;
+    event.linkIndex = validIndex ? index : null;
+    if (event.targetId === null && event.linkIndex === null) return null;
   } else {
     if (!CONTACT_ACTIONS.includes(raw.action as ContactAction)) return null;
     event.action = raw.action as ContactAction;

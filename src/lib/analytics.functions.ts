@@ -7,8 +7,11 @@ import {
   type RangeDays,
 } from "@/lib/analytics";
 import {
+  contactTargets,
   creationPath,
   isCreationId,
+  linksTargets,
+  parseContactData,
   parseLinksData,
   type CreationKind,
 } from "@/lib/creations";
@@ -230,32 +233,48 @@ export const getCreationStats = createServerFn({ method: "GET" })
       group by type, target_url, case when type = 'action' then target_label end
     `;
 
-    let links: LinkStat[] = [];
-    let actions: ActionStat[] = [];
-    if (page.kind === "links") {
-      // Every link on the page now (unclicked ones too), then removed ones.
-      const clicked = new Map(
-        targets
-          .filter((row) => row.type === "click" && row.target_url)
-          .map((row) => [row.target_url!, row]),
-      );
-      links = parseLinksData(page.data).links.map((link) => {
-        const row = clicked.get(link.url);
-        clicked.delete(link.url);
-        return { label: link.label, url: link.url, clicks: row?.clicks ?? 0, people: row?.people ?? 0, removed: false };
+    // Every link and profile on the page now (unclicked ones too), then removed
+    // ones. A profile shows under its platform's name. Contact pages list their
+    // extra links and profiles here, beside the taps below.
+    const clicked = new Map(
+      targets
+        .filter((row) => row.type === "click" && row.target_url)
+        .map((row) => [row.target_url!, row]),
+    );
+    const contact = page.kind === "contact" ? parseContactData(page.data) : null;
+    const onPage =
+      page.kind === "links"
+        ? linksTargets(parseLinksData(page.data))
+        : contact
+          ? contactTargets(contact)
+          : [];
+    const links: LinkStat[] = [];
+    for (const target of onPage) {
+      if (links.some((link) => link.url === target.url)) continue; // counted by address
+      const row = clicked.get(target.url);
+      clicked.delete(target.url);
+      links.push({
+        label: target.label,
+        url: target.url,
+        clicks: row?.clicks ?? 0,
+        people: row?.people ?? 0,
+        removed: false,
       });
-      for (const row of clicked.values()) {
-        links.push({
-          label: row.target_label ?? row.target_url!,
-          url: row.target_url!,
-          clicks: row.clicks,
-          people: row.people,
-          removed: true,
-        });
-      }
-      links.sort((a, b) => Number(a.removed) - Number(b.removed) || b.clicks - a.clicks);
-    } else {
-      actions = (["save", "call", "email", "website"] as const).map((action) => {
+    }
+    for (const row of clicked.values()) {
+      links.push({
+        label: row.target_label ?? row.target_url!,
+        url: row.target_url!,
+        clicks: row.clicks,
+        people: row.people,
+        removed: true,
+      });
+    }
+    links.sort((a, b) => Number(a.removed) - Number(b.removed) || b.clicks - a.clicks);
+
+    let actions: ActionStat[] = [];
+    if (page.kind === "contact") {
+      actions = (["save", "call", "email", "website", "map"] as const).map((action) => {
         const row = targets.find((t) => t.type === "action" && t.target_label === action);
         return { action, count: row?.clicks ?? 0, people: row?.people ?? 0 };
       });

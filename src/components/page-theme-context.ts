@@ -1,0 +1,33 @@
+import { createContext, useContext, useMemo } from "react";
+import { imageSrc } from "@/lib/images";
+import {
+  DEFAULT_THEME,
+  resolveTheme,
+  type BannerFocus,
+  type ResolvedTheme,
+  type ThemeSettings,
+} from "@/lib/theme";
+
+/** The banner photo of a stored page, as PageHeading shows it. */
+export function pageBanner(theme: ResolvedTheme): { src: string; focus: BannerFocus } | null {
+  return theme.banner ? { src: imageSrc(theme.banner.imageId), focus: theme.banner.focus } : null;
+}
+
+/** Paper, Imprint's own look: the theme of every page that hasn't chosen one. */
+export const DEFAULT_RESOLVED = resolveTheme(DEFAULT_THEME);
+
+/** The theme of the public page being rendered; Paper outside any ThemeScope. */
+export const PageThemeContext = createContext<ResolvedTheme>(DEFAULT_RESOLVED);
+
+export function usePageTheme(): ResolvedTheme {
+  return useContext(PageThemeContext);
+}
+
+/** Resolve stored settings once per distinct value (the studio re-renders a lot). */
+export function useResolvedTheme(settings: ThemeSettings | null | undefined): ResolvedTheme {
+  const key = settings ? JSON.stringify(settings) : "";
+  return useMemo(
+    () => (key ? resolveTheme(JSON.parse(key) as ThemeSettings) : DEFAULT_RESOLVED),
+    [key],
+  );
+}

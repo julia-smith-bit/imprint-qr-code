@@ -1,3 +1,5 @@
+import { contrastRatio } from "./color.ts";
+
 export const ERROR_LEVELS = [
   { value: "L", label: "L", hint: "7% recovery" },
   { value: "M", label: "M", hint: "15% recovery" },
@@ -18,9 +20,20 @@ export type PayloadKind = (typeof PAYLOAD_KINDS)[number]["value"];
 export type VCardPayload = {
   name: string;
   org: string;
+  /** Used when `phones` / `emails` aren't given (a single number and address). */
   phone: string;
   email: string;
   url: string;
+  title?: string;
+  note?: string;
+  /** Up to three lines. */
+  address?: string;
+  phones?: readonly { label: string; value: string }[];
+  emails?: readonly { label: string; value: string }[];
+  /** Extra links, after the website. */
+  urls?: readonly string[];
+  socials?: readonly { type: string; url: string }[];
+  photo?: { mime: "image/jpeg" | "image/png"; base64: string };
 };
 
 export type ExportFormat = "png" | "svg";
@@ -59,30 +72,7 @@ export function normalizeHex(
   return null;
 }
 
-function channelToLinear(channel: number): number {
-  const s = channel / 255;
-  return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-}
-
-function relativeLuminance(hex: string): number {
-  const raw = hex.replace("#", "");
-  const r = Number.parseInt(raw.slice(0, 2), 16);
-  const g = Number.parseInt(raw.slice(2, 4), 16);
-  const b = Number.parseInt(raw.slice(4, 6), 16);
-  return (
-    0.2126 * channelToLinear(r) +
-    0.7152 * channelToLinear(g) +
-    0.0722 * channelToLinear(b)
-  );
-}
-
-export function contrastRatio(a: string, b: string): number {
-  const l1 = relativeLuminance(a);
-  const l2 = relativeLuminance(b);
-  const hi = Math.max(l1, l2);
-  const lo = Math.min(l1, l2);
-  return (hi + 0.05) / (lo + 0.05);
-}
+export { contrastRatio };
 
 export function isLowContrast(fg: string, bg: string): boolean {
   return contrastRatio(fg, bg) < 3;
@@ -103,20 +93,93 @@ export function normalizeHref(value: string): string {
   return `https://${trimmed}`;
 }
 
+const TEL_TYPES: Record<string, string> = { mobile: "CELL", work: "WORK", home: "HOME" };
+const EMAIL_TYPES: Record<string, string> = {
+  work: "INTERNET,WORK",
+  home: "INTERNET,HOME",
+  other: "INTERNET",
+};
+/** X-SOCIALPROFILE types are lowercase words (iOS reads them; others keep the URL). */
+const SOCIAL_TYPE = /^[a-z]{1,20}$/;
+
+/**
+ * Lines longer than 75 bytes continue on the next line after a space
+ * (RFC 2426 folding); multi-byte characters are never split.
+ */
+function foldLine(line: string): string {
+  if (line.length <= 75 && /^[\x20-\x7e]*$/.test(line)) return line;
+  const encoder = new TextEncoder();
+  const parts: string[] = [];
+  let current = "";
+  let size = 0;
+  let limit = 75;
+  for (const char of line) {
+    const bytes = char.charCodeAt(0) < 0x80 ? 1 : encoder.encode(char).length;
+    if (size + bytes > limit) {
+      parts.push(current);
+      current = "";
+      size = 0;
+      limit = 74; // the leading space of a continuation line counts
+    }
+    current += char;
+    size += bytes;
+  }
+  parts.push(current);
+  return parts.join("\n ");
+}
+
+/** `N` (required in vCard 3.0): family name last, the rest as given names. */
+function structuredName(name: string): string {
+  const words = name.split(/\s+/).filter(Boolean);
+  const family = words.length > 1 ? words[words.length - 1]! : "";
+  const given = words.length > 1 ? words.slice(0, -1).join(" ") : (words[0] ?? "");
+  return `N:${escapeVCard(family)};${escapeVCard(given)};;;`;
+}
+
 export function encodeVCard(input: VCardPayload): string {
   const name = input.name.trim();
   if (!name) return "";
-  const lines = ["BEGIN:VCARD", "VERSION:3.0", `FN:${escapeVCard(name)}`];
+  const lines = ["BEGIN:VCARD", "VERSION:3.0", `FN:${escapeVCard(name)}`, structuredName(name)];
   const org = input.org.trim();
   if (org) lines.push(`ORG:${escapeVCard(org)}`);
-  const phone = input.phone.trim();
-  if (phone) lines.push(`TEL;TYPE=CELL:${escapeVCard(phone)}`);
-  const email = input.email.trim();
-  if (email) lines.push(`EMAIL:${escapeVCard(email)}`);
+  const title = input.title?.trim();
+  if (title) lines.push(`TITLE:${escapeVCard(title)}`);
+
+  const phones = input.phones ?? (input.phone.trim() ? [{ label: "mobile", value: input.phone }] : []);
+  for (const phone of phones) {
+    const value = phone.value.trim();
+    if (value) lines.push(`TEL;TYPE=${TEL_TYPES[phone.label] ?? "VOICE"}:${escapeVCard(value)}`);
+  }
+  if (input.emails) {
+    for (const email of input.emails) {
+      const value = email.value.trim();
+      if (value) lines.push(`EMAIL;TYPE=${EMAIL_TYPES[email.label] ?? "INTERNET"}:${escapeVCard(value)}`);
+    }
+  } else {
+    const email = input.email.trim();
+    if (email) lines.push(`EMAIL:${escapeVCard(email)}`);
+  }
+
+  const address = input.address?.trim();
+  if (address) lines.push(`ADR;TYPE=WORK:;;${escapeVCard(address)};;;;`);
   const url = normalizeHref(input.url);
   if (url) lines.push(`URL:${escapeVCard(url)}`);
+  for (const extra of input.urls ?? []) {
+    const href = normalizeHref(extra);
+    if (href) lines.push(`URL:${escapeVCard(href)}`);
+  }
+  for (const social of input.socials ?? []) {
+    if (!SOCIAL_TYPE.test(social.type)) continue;
+    lines.push(`X-SOCIALPROFILE;TYPE=${social.type}:${escapeVCard(social.url)}`);
+  }
+  const note = input.note?.trim();
+  if (note) lines.push(`NOTE:${escapeVCard(note)}`);
+  if (input.photo && /^[A-Za-z0-9+/]+=*$/.test(input.photo.base64)) {
+    const type = input.photo.mime === "image/png" ? "PNG" : "JPEG";
+    lines.push(`PHOTO;ENCODING=b;TYPE=${type}:${input.photo.base64}`);
+  }
   lines.push("END:VCARD");
-  return lines.join("\n");
+  return lines.map(foldLine).join("\n");
 }
 
 /** What the code encodes directly. Contact and Links encode their page URL. */

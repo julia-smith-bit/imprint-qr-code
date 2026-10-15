@@ -70,15 +70,29 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+function hasTransparency(ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
+  try {
+    const { data } = ctx.getImageData(0, 0, width, height);
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i]! < 255) return true;
+    }
+  } catch {
+    // unreadable canvas: treat as opaque
+  }
+  return false;
+}
+
 /**
  * An uploaded logo or link cover, ready to store: rasterized (SVG never leaves
  * the browser), capped at `max` px on its long side, and encoded small enough
- * to fit `maxChars` — WebP first, JPEG on browsers that can't encode WebP
- * (flattened onto the page's card color).
+ * to fit `maxChars`. WebP first. Without a WebP encoder (Safari), images with
+ * transparency try PNG so a logo stays see-through on every page theme; JPEG
+ * (flattened onto paper) is the last resort.
  */
 export async function readImageFile(
   file: File,
-  options: { max: number; maxChars: number },
+  /** `jpeg`: always JPEG on white (a contact photo travels inside vCards, which can't hold WebP). */
+  options: { max: number; maxChars: number; jpeg?: boolean },
 ): Promise<string> {
   if (file.size > LOGO_FILE_MAX_BYTES * 8) {
     throw new Error("Image must be under 8 MB.");
@@ -96,7 +110,7 @@ export async function readImageFile(
   }
   try {
     const steps = [options.max, Math.round(options.max * 0.75), Math.round(options.max * 0.5)];
-    for (const max of steps) {
+    for (const [index, max] of steps.entries()) {
       const scale = Math.min(1, max / Math.max(image.width, image.height));
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(image.width * scale));
@@ -104,12 +118,20 @@ export async function readImageFile(
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new Error("Could not prepare the image.");
       ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-      const webp = canvas.toDataURL("image/webp", 0.86);
-      if (webp.startsWith("data:image/webp") && webp.length <= options.maxChars) {
-        return webp;
+      if (!options.jpeg) {
+        const webp = canvas.toDataURL("image/webp", 0.86);
+        if (webp.startsWith("data:image/webp") && webp.length <= options.maxChars) {
+          return webp;
+        }
+        if (hasTransparency(ctx, canvas.width, canvas.height)) {
+          const png = canvas.toDataURL("image/png");
+          if (png.length <= options.maxChars) return png;
+          // Still see-through: try a smaller size before flattening it.
+          if (index < steps.length - 1) continue;
+        }
       }
       ctx.globalCompositeOperation = "destination-over";
-      ctx.fillStyle = "#faf8f4";
+      ctx.fillStyle = options.jpeg ? "#ffffff" : "#faf8f4";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       const jpeg = canvas.toDataURL("image/jpeg", 0.84);
       if (jpeg.length <= options.maxChars) return jpeg;
@@ -118,6 +140,30 @@ export async function readImageFile(
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
+}
+
+/**
+ * The opaque pixels of an image drawn small (for "From my logo"). `src` is a
+ * same-origin /i/ address or a data URL, so the canvas stays readable.
+ */
+export async function samplePixels(
+  src: string,
+  size = 48,
+): Promise<[number, number, number][]> {
+  const image = await loadImage(src);
+  const canvas = document.createElement("canvas");
+  const scale = Math.min(1, size / Math.max(image.width, image.height));
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return [];
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const pixels: [number, number, number][] = [];
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3]! > 200) pixels.push([data[i]!, data[i + 1]!, data[i + 2]!]);
+  }
+  return pixels;
 }
 
 export type RenderOptions = {

@@ -9,6 +9,7 @@ import {
   Globe,
   Link2,
   Mail,
+  MapPin,
   Pencil,
   Phone,
   UserRound,
@@ -59,6 +60,7 @@ const ACTIONS: Record<ContactAction, { label: string; Icon: ElementType }> = {
   call: { label: "Call", Icon: Phone },
   email: { label: "Email", Icon: Mail },
   website: { label: "Website", Icon: Globe },
+  map: { label: "Open in Maps", Icon: MapPin },
 };
 
 /** Where shared links point: the deployed site, never a dev host. */
@@ -372,22 +374,7 @@ function Overview({
         </>
       )}
 
-      {stats.kind === "links" ? (
-        <BarList
-          title="Links"
-          unit="clicks"
-          limit={8}
-          empty="No links on this page."
-          rows={stats.links.map((link) => ({
-            key: link.url,
-            name: link.label,
-            detail: link.removed
-              ? `${linkHost(link.url)} · removed from the page`
-              : `${linkHost(link.url)}${link.people > 0 ? ` · ${link.people} ${link.people === 1 ? "person" : "people"}` : ""}`,
-            value: link.clicks,
-          }))}
-        />
-      ) : (
+      {stats.kind === "contact" ? (
         <BarList
           title="Taps"
           unit="taps"
@@ -401,7 +388,24 @@ function Overview({
             };
           })}
         />
-      )}
+      ) : null}
+
+      {stats.kind === "links" || stats.links.length > 0 ? (
+        <BarList
+          title={stats.kind === "links" ? "Links" : "Links and profiles"}
+          unit="clicks"
+          limit={8}
+          empty="No links on this page."
+          rows={stats.links.map((link) => ({
+            key: link.url,
+            name: link.label,
+            detail: link.removed
+              ? `${linkHost(link.url)} · removed from the page`
+              : `${linkHost(link.url)}${link.people > 0 ? ` · ${link.people} ${link.people === 1 ? "person" : "people"}` : ""}`,
+            value: link.clicks,
+          }))}
+        />
+      ) : null}
 
       <p className="px-1 text-xs text-muted-foreground">
         Counting since {trackedOn}.{" "}

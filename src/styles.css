@@ -1,5 +1,26 @@
 @import "tailwindcss";
 
+/*
+ * Fonts are self-hosted (no request leaves for Google, so a visitor's IP is
+ * never shared). Imprint's own: IBM Plex Sans for reading, Instrument Serif
+ * for titles. The other display faces are page-theme font pairs
+ * (src/lib/theme.ts); a browser only downloads a face a page actually uses.
+ */
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/instrument-serif/400.css";
+@import "@fontsource/newsreader/latin-400.css";
+@import "@fontsource/newsreader/latin-ext-400.css";
+@import "@fontsource/fraunces/latin-400.css";
+@import "@fontsource/fraunces/latin-ext-400.css";
+@import "@fontsource/space-grotesk/latin-500.css";
+@import "@fontsource/space-grotesk/latin-ext-500.css";
+@import "@fontsource/bricolage-grotesque/latin-600.css";
+@import "@fontsource/bricolage-grotesque/latin-ext-600.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "@fontsource/ibm-plex-mono/latin-ext-400.css";
+
 @theme {
   --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Instrument Serif", ui-serif, Georgia, "Times New Roman", serif;
@@ -117,6 +138,19 @@
     scale: 0.96;
   }
 
+  /*
+   * A public page in its theme (ThemeScope, src/components/page-theme.tsx).
+   * The theme's tokens arrive as custom properties on this element, so every
+   * token utility inside it (bg-card, text-foreground, rounded-lg,
+   * font-display…) takes the theme's value.
+   */
+  .page-theme {
+    background-color: var(--color-background);
+    background-image: var(--page-backdrop, none);
+    background-size: var(--page-backdrop-size, auto);
+    color: var(--color-foreground);
+  }
+
   .page-shell {
     min-height: 100dvh;
     padding-top: max(2rem, env(safe-area-inset-top));
@@ -181,6 +215,40 @@
   }
   .stagger-in > *:nth-child(3) {
     animation-delay: 120ms;
+  }
+}
+
+/*
+ * Page themes, part two. Tailwind writes Imprint's ink color straight into
+ * shadow utilities instead of reading a variable, so inside a themed page the
+ * card edge and hover lift come from the theme instead (dark themes would
+ * otherwise lose their card edges). Unlayered on purpose: these must win over
+ * the utilities they replace.
+ */
+.page-theme .shadow-border {
+  --tw-shadow: var(--page-shadow-border);
+}
+
+@media (hover: hover) {
+  .page-theme .hover\:shadow-border-hover:hover {
+    --tw-shadow: var(--page-shadow-border-hover);
+  }
+}
+
+.page-theme .font-display {
+  font-weight: var(--page-display-weight, 400);
+}
+
+/* The Plain card style: no cards, a hairline under each row instead (a border,
+   not a shadow, so keyboard focus rings still show). */
+.page-theme[data-cards="plain"] .page-card {
+  border-radius: 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+@media (hover: hover) {
+  .page-theme[data-cards="plain"] .page-card:hover {
+    background-color: var(--color-muted);
   }
 }
 

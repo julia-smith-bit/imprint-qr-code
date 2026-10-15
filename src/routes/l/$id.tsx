@@ -1,17 +1,20 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
-  LinkListView,
+  LinkHubContent,
   LogoCard,
   MissingPage,
   MonogramCard,
   PageHeading,
   PublicPageShell,
-  imageSrc,
+  type OpenHandler,
 } from "@/components/public-page";
+import { pageBanner, useResolvedTheme } from "@/components/page-theme-context";
 import { usePageTracking } from "@/components/use-page-tracking";
 import { getPublicCreation } from "@/lib/creations.functions";
-import type { LinkItem, PageLayout } from "@/lib/creations";
+import type { LinksData, PageLayout } from "@/lib/creations";
+import { pageBlocks, pageSocials } from "@/lib/link-hub";
+import { resolveTheme } from "@/lib/theme";
 
 export const Route = createFileRoute("/l/$id")({
   loader: ({ params }) => getPublicCreation({ data: { id: params.id, kind: "links" } }),
@@ -28,6 +31,7 @@ export const Route = createFileRoute("/l/$id")({
         { property: "og:title", content: title },
         { property: "og:description", content: description },
         { property: "og:type", content: "website" },
+        { name: "theme-color", content: resolveTheme(loaderData?.theme).colors.background },
       ],
     };
   },
@@ -38,6 +42,7 @@ function LinksPage() {
   const page = Route.useLoaderData();
   const { id } = Route.useParams();
   const { trackClick } = usePageTracking(id);
+  const theme = useResolvedTheme(page?.theme);
 
   if (!page || page.kind !== "links") {
     return (
@@ -49,11 +54,12 @@ function LinksPage() {
 
   const heading = page.title || "Links";
   return (
-    <PublicPageShell>
+    <PublicPageShell theme={theme}>
       <div className="stagger-in flex flex-col gap-8 pt-4 sm:pt-8">
         <PageHeading
           title={heading}
           subtitle={page.data.bio || undefined}
+          banner={pageBanner(theme)}
           media={
             page.logoImageId ? (
               <LogoCard imageId={page.logoImageId} />
@@ -62,12 +68,7 @@ function LinksPage() {
             )
           }
         />
-        <LinkList
-          pageId={id}
-          links={page.data.links}
-          defaultLayout={page.layout}
-          onOpen={trackClick}
-        />
+        <LinkHub pageId={id} data={page.data} defaultLayout={page.layout} onOpen={trackClick} />
       </div>
     </PublicPageShell>
   );
@@ -75,17 +76,17 @@ function LinksPage() {
 
 const VIEW_KEY = "imprint-view:";
 
-function LinkList({
+function LinkHub({
   pageId,
-  links,
+  data,
   defaultLayout,
   onOpen,
 }: {
   pageId: string;
-  links: LinkItem[];
+  data: LinksData;
   defaultLayout: PageLayout;
-  /** A link was opened (left or middle click), by its position. */
-  onOpen: (index: number) => void;
+  /** A link or profile was opened (left or middle click). */
+  onOpen: OpenHandler;
 }) {
   const [layout, setLayout] = useState<PageLayout>(defaultLayout);
 
@@ -109,12 +110,10 @@ function LinkList({
   }
 
   return (
-    <LinkListView
-      links={links.map((link) => ({
-        label: link.label,
-        url: link.url,
-        imageSrc: link.imageId ? imageSrc(link.imageId) : null,
-      }))}
+    <LinkHubContent
+      blocks={pageBlocks(data.items)}
+      socials={pageSocials(data.socials)}
+      socialsAt={data.socialsAt}
       layout={layout}
       onLayoutChange={choose}
       onOpen={onOpen}

@@ -8,7 +8,7 @@ const ACCEPT = "image/png,image/jpeg,image/webp,image/svg+xml,image/gif";
 
 /** Reads a picked/dropped file into a storable data URL, reporting errors. */
 export function useImagePicker(
-  limits: { max: number; maxChars: number },
+  limits: { max: number; maxChars: number; jpeg?: boolean },
   onImage: (dataUrl: string) => void,
 ) {
   const [error, setError] = useState<string | null>(null);
@@ -85,12 +85,15 @@ export function LogoDrop({
   hint,
   preview,
   limits,
+  noun = "logo",
   onChange,
 }: {
   label: string;
   hint: string;
   preview: string | null;
-  limits: { max: number; maxChars: number };
+  limits: { max: number; maxChars: number; jpeg?: boolean };
+  /** What the well asks for ("Drop a photo…"). */
+  noun?: string;
   onChange: (upload: string | null) => void;
 }) {
   const labelId = useId();
@@ -142,7 +145,7 @@ export function LogoDrop({
                   preview ? "text-foreground" : "text-muted-foreground",
                 )}
               >
-                {preview ? "Replace logo" : "Drop a logo, or click to upload"}
+                {preview ? `Replace ${noun}` : `Drop a ${noun}, or click to upload`}
                 <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span>
               </span>
             </span>

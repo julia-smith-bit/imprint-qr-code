@@ -56,8 +56,10 @@ export function usePageTracking(id: string) {
     });
   }, [id]);
 
+  /** A tapped link or profile: its item id, and its position for older servers. */
   const trackClick = useCallback(
-    (index: number) => send({ id, type: "click", source: source.current, index }),
+    (target: string, index?: number) =>
+      send({ id, type: "click", source: source.current, target, index }),
     [id],
   );
   const trackAction = useCallback(

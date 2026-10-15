@@ -24,6 +24,65 @@ describe("encodeVCard", () => {
   });
 });
 
+describe("encodeVCard: richer contacts", () => {
+  const base = { name: "Ada Lovelace", org: "Engines", phone: "", email: "", url: "" };
+
+  it("adds the structured name vCard 3.0 requires", () => {
+    assert.match(encodeVCard(base), /\nN:Lovelace;Ada;;;\n/);
+    assert.match(encodeVCard({ ...base, name: "Cher" }), /\nN:;Cher;;;\n/);
+  });
+
+  it("writes title, typed numbers and emails, address, links, profiles and note", () => {
+    const card = encodeVCard({
+      ...base,
+      title: "Head of design",
+      phones: [
+        { label: "mobile", value: "+1 416 555 0100" },
+        { label: "work", value: "+1 416 555 0101" },
+      ],
+      emails: [{ label: "home", value: "ada@home.example" }],
+      address: "12 Queen St W\nToronto, ON",
+      url: "example.com",
+      urls: ["https://example.com/book"],
+      socials: [
+        { type: "instagram", url: "https://www.instagram.com/ada/" },
+        { type: "Bad Type", url: "https://x" },
+      ],
+      note: "Hello; world",
+    });
+    assert.match(card, /\nTITLE:Head of design\n/);
+    assert.match(card, /\nTEL;TYPE=CELL:\+1 416 555 0100\n/);
+    assert.match(card, /\nTEL;TYPE=WORK:\+1 416 555 0101\n/);
+    assert.match(card, /\nEMAIL;TYPE=INTERNET,HOME:ada@home.example\n/);
+    assert.match(card, /\nADR;TYPE=WORK:;;12 Queen St W\\nToronto\\, ON;;;;\n/);
+    assert.match(card, /\nURL:https:\/\/example.com\nURL:https:\/\/example.com\/book\n/);
+    assert.match(card, /\nX-SOCIALPROFILE;TYPE=instagram:https:\/\/www.instagram.com\/ada\/\n/);
+    assert.doesNotMatch(card, /Bad Type/);
+    assert.match(card, /\nNOTE:Hello\\; world\n/);
+  });
+
+  it("embeds a photo and folds long lines at 75 bytes", () => {
+    const base64 = "A".repeat(400);
+    const card = encodeVCard({ ...base, photo: { mime: "image/jpeg", base64 } });
+    const lines = card.split("\n");
+    for (const line of lines) {
+      assert.ok(Buffer.byteLength(line) <= 75, `line over 75 bytes: ${line.length}`);
+    }
+    // Unfolding (drop each newline + space) gives the photo back whole.
+    const unfolded = card.replace(/\n /g, "");
+    assert.match(unfolded, new RegExp(`\\nPHOTO;ENCODING=b;TYPE=JPEG:${base64}\\n`));
+  });
+
+  it("never splits a multi-byte character when folding", () => {
+    const card = encodeVCard({ ...base, note: "é".repeat(60) });
+    for (const line of card.split("\n")) {
+      assert.ok(Buffer.byteLength(line) <= 75);
+      assert.doesNotMatch(line, /�/);
+    }
+    assert.match(card.replace(/\n /g, ""), new RegExp(`NOTE:${"é".repeat(60)}`));
+  });
+});
+
 describe("filenames", () => {
   it("uses the host for URLs and swaps the extension", () => {
     assert.equal(

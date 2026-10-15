@@ -1,5 +1,15 @@
-import { useId } from "react";
-import { ImagePlus, LayoutGrid, Plus, RefreshCw, Rows3, X } from "lucide-react";
+import { useId, type ReactNode } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Heading,
+  ImagePlus,
+  Plus,
+  RefreshCw,
+  Star,
+  Type,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -7,24 +17,30 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   BIO_MAX,
   COVER_UPLOAD,
+  HEADER_MAX,
   LABEL_MAX,
-  LINK_MAX,
   LOGO_UPLOAD,
+  TEXT_BLOCK_MAX,
   TITLE_MAX,
   URL_MAX,
   normalizeLinkUrl,
-  type PageLayout,
 } from "@/lib/creations";
+import { FREE_ENTITLEMENTS } from "@/lib/entitlements";
 import { cn } from "@/lib/utils";
 import {
   NO_IMAGE,
   emptyLinkRow,
+  emptyTextRow,
   imagePreview,
-  type LinkRow,
+  type ItemRow,
   type LinksDraft,
 } from "@/components/studio/drafts";
 import { ImageInput, LogoDrop, useImagePicker } from "@/components/studio/image-drop";
+import { SocialFields } from "@/components/studio/social-fields";
 import type { SyncStatus } from "@/components/studio/use-creation-sync";
+
+/** The studio offers what the free plan allows (the server checks again). */
+const LIMITS = FREE_ENTITLEMENTS;
 
 export function LinkFields({
   draft,
@@ -37,13 +53,46 @@ export function LinkFields({
 }) {
   const titleId = useId();
   const bioId = useId();
-  const layoutLegendId = useId();
 
-  function updateRow(key: string, patch: Partial<LinkRow>) {
+  const links = draft.items.filter((row) => row.type === "link").length;
+  const headers = draft.items.filter((row) => row.type === "header").length;
+  const texts = draft.items.filter((row) => row.type === "text").length;
+  const linkNumbers = new Map(
+    draft.items.filter((row) => row.type === "link").map((row, index) => [row.key, index + 1]),
+  );
+
+  function updateRow(key: string, patch: Partial<ItemRow>) {
     onChange((current) => ({
       ...current,
-      links: current.links.map((row) => (row.key === key ? { ...row, ...patch } : row)),
+      items: current.items.map((row) => (row.key === key ? { ...row, ...patch } : row)),
     }));
+  }
+
+  function move(index: number, delta: -1 | 1) {
+    onChange((current) => {
+      const target = index + delta;
+      if (target < 0 || target >= current.items.length) return current;
+      const items = [...current.items];
+      [items[index], items[target]] = [items[target]!, items[index]!];
+      return { ...current, items };
+    });
+  }
+
+  /** One highlighted link at a time (the plan's limit): highlighting moves it. */
+  function toggleFeatured(key: string) {
+    onChange((current) => {
+      const turningOn = !current.items.find((row) => row.key === key)?.featured;
+      return {
+        ...current,
+        items: current.items.map((row) =>
+          row.key === key
+            ? { ...row, featured: turningOn }
+            : turningOn && LIMITS.maxFeatured === 1
+              ? { ...row, featured: false }
+              : row,
+        ),
+      };
+    });
   }
 
   return (
@@ -99,130 +148,219 @@ export function LinkFields({
         />
       </div>
 
-      <fieldset className="flex flex-col gap-2">
-        <legend id={layoutLegendId} className="text-sm font-medium text-foreground">
-          Link cards
-        </legend>
-        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-labelledby={layoutLegendId}>
-          {(
-            [
-              { value: "simple", label: "Simple", hint: "Label and address", Icon: Rows3 },
-              { value: "visual", label: "Visual", hint: "Cover image cards", Icon: LayoutGrid },
-            ] as const
-          ).map(({ value, label, hint, Icon }) => {
-            const selected = draft.layout === value;
-            return (
-              <label
-                key={value}
-                className={cn(
-                  "pressable flex min-h-14 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 duration-quick ease-out",
-                  selected
-                    ? "border-foreground bg-card text-foreground"
-                    : "border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground",
-                )}
-              >
-                <input
-                  type="radio"
-                  name="link-layout"
-                  value={value}
-                  checked={selected}
-                  onChange={() =>
-                    onChange((current) => ({ ...current, layout: value as PageLayout }))
-                  }
-                  className="sr-only"
-                />
-                <Icon className="size-4 shrink-0" aria-hidden />
-                <span className="flex flex-col">
-                  <span className="text-sm font-medium">{label}</span>
-                  <span className="text-xs">{hint}</span>
-                </span>
-              </label>
-            );
-          })}
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Visitors can switch views too. Covers are found automatically, or upload your own.
-        </p>
-      </fieldset>
-
       <ul className="flex flex-col gap-3">
-        {draft.links.map((row, index) => {
+        {draft.items.map((row, index) => {
           const labelId = `${titleId}-label-${row.key}`;
           const urlId = `${titleId}-url-${row.key}`;
+          const textId = `${titleId}-text-${row.key}`;
+          const name =
+            row.type === "link"
+              ? `Link ${linkNumbers.get(row.key) ?? index + 1}`
+              : row.type === "header"
+                ? "Section header"
+                : "Text";
           return (
             <li
               key={row.key}
-              className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3"
+              className={cn(
+                "flex flex-col gap-3 rounded-lg border bg-card p-3",
+                row.featured ? "border-foreground" : "border-border",
+              )}
             >
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-xs font-medium text-muted-foreground">Link {index + 1}</p>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChange((current) => {
-                      const links = current.links.filter((item) => item.key !== row.key);
-                      return { ...current, links: links.length > 0 ? links : [emptyLinkRow()] };
-                    })
-                  }
-                  className="pressable inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
-                  aria-label={`Remove link ${index + 1}`}
-                >
-                  <X className="size-4" aria-hidden />
-                  Remove
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {name}
+                  {row.featured ? " · highlighted" : null}
+                </p>
+                <div className="flex items-center gap-0.5">
+                  {row.type === "link" ? (
+                    <RowButton
+                      label={row.featured ? `Stop highlighting ${name}` : `Highlight ${name}`}
+                      pressed={row.featured}
+                      onClick={() => toggleFeatured(row.key)}
+                    >
+                      <Star className={cn("size-4", row.featured && "fill-current")} aria-hidden />
+                    </RowButton>
+                  ) : null}
+                  <RowButton
+                    label={`Move ${name} up`}
+                    disabled={index === 0}
+                    onClick={() => move(index, -1)}
+                  >
+                    <ArrowUp className="size-4" aria-hidden />
+                  </RowButton>
+                  <RowButton
+                    label={`Move ${name} down`}
+                    disabled={index === draft.items.length - 1}
+                    onClick={() => move(index, 1)}
+                  >
+                    <ArrowDown className="size-4" aria-hidden />
+                  </RowButton>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChange((current) => {
+                        const items = current.items.filter((item) => item.key !== row.key);
+                        return { ...current, items: items.length > 0 ? items : [emptyLinkRow()] };
+                      })
+                    }
+                    className="pressable inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
+                    aria-label={`Remove ${name}`}
+                  >
+                    <X className="size-4" aria-hidden />
+                    Remove
+                  </button>
+                </div>
               </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor={labelId}>Label</Label>
-                <Input
-                  id={labelId}
-                  value={row.label}
-                  maxLength={LABEL_MAX}
-                  onChange={(event) => updateRow(row.key, { label: event.target.value })}
-                  placeholder="Summer catalog"
-                  autoComplete="off"
-                />
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor={urlId}>Address</Label>
-                <Input
-                  id={urlId}
-                  value={row.url}
-                  maxLength={URL_MAX}
-                  onChange={(event) => updateRow(row.key, { url: event.target.value })}
-                  placeholder="https://example.com/catalog.pdf"
-                  inputMode="url"
-                  autoComplete="off"
-                  spellCheck={false}
-                  autoCapitalize="off"
-                  autoCorrect="off"
-                />
-              </div>
-              <CoverPicker
-                row={row}
-                saving={status === "saving"}
-                onChange={(patch) => updateRow(row.key, patch)}
-              />
+              {row.type === "link" ? (
+                <>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor={labelId}>Label</Label>
+                    <Input
+                      id={labelId}
+                      value={row.label}
+                      maxLength={LABEL_MAX}
+                      onChange={(event) => updateRow(row.key, { label: event.target.value })}
+                      placeholder={row.hint?.label ?? "Summer catalog"}
+                      autoComplete="off"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor={urlId}>Address</Label>
+                    <Input
+                      id={urlId}
+                      value={row.url}
+                      maxLength={URL_MAX}
+                      onChange={(event) => updateRow(row.key, { url: event.target.value })}
+                      placeholder={row.hint?.url ?? "https://example.com/catalog.pdf"}
+                      inputMode="url"
+                      autoComplete="off"
+                      spellCheck={false}
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                    />
+                  </div>
+                  <CoverPicker
+                    row={row}
+                    saving={status === "saving"}
+                    onChange={(patch) => updateRow(row.key, patch)}
+                  />
+                </>
+              ) : row.type === "header" ? (
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor={textId}>Header</Label>
+                  <Input
+                    id={textId}
+                    value={row.text}
+                    maxLength={HEADER_MAX}
+                    onChange={(event) => updateRow(row.key, { text: event.target.value })}
+                    placeholder="New this season"
+                    autoComplete="off"
+                  />
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <Label htmlFor={textId}>Text</Label>
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {row.text.length} / {TEXT_BLOCK_MAX}
+                    </span>
+                  </div>
+                  <Textarea
+                    id={textId}
+                    value={row.text}
+                    maxLength={TEXT_BLOCK_MAX}
+                    onChange={(event) => updateRow(row.key, { text: event.target.value })}
+                    placeholder={row.hint?.text ?? "Open Tuesday to Sunday, 8 am to 4 pm."}
+                    rows={3}
+                    className="min-h-20"
+                  />
+                </div>
+              )}
             </li>
           );
         })}
       </ul>
 
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() =>
-          onChange((current) => ({ ...current, links: [...current.links, emptyLinkRow()] }))
-        }
-        disabled={draft.links.length >= LINK_MAX}
-      >
-        <Plus />
-        {draft.links.length >= LINK_MAX ? `Up to ${LINK_MAX} links` : "Add link"}
-      </Button>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() =>
+            onChange((current) => ({ ...current, items: [...current.items, emptyLinkRow()] }))
+          }
+          disabled={links >= LIMITS.maxLinks}
+        >
+          <Plus />
+          {links >= LIMITS.maxLinks ? `Up to ${LIMITS.maxLinks} links` : "Add link"}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() =>
+            onChange((current) => ({ ...current, items: [...current.items, emptyTextRow("header")] }))
+          }
+          disabled={headers >= LIMITS.maxHeaders}
+        >
+          <Heading />
+          Add header
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() =>
+            onChange((current) => ({ ...current, items: [...current.items, emptyTextRow("text")] }))
+          }
+          disabled={texts >= LIMITS.maxTextBlocks}
+        >
+          <Type />
+          Add text
+        </Button>
+      </div>
+
+      <SocialFields
+        socials={draft.socials}
+        onChange={(update) => onChange((current) => ({ ...current, socials: update(current.socials) }))}
+        max={LIMITS.maxSocials}
+        position={draft.socialsAt}
+        onPosition={(socialsAt) => onChange((current) => ({ ...current, socialsAt }))}
+      />
     </div>
   );
 }
 
-function coverStatus(row: LinkRow, saving: boolean): string {
+function RowButton({
+  label,
+  pressed,
+  disabled = false,
+  onClick,
+  children,
+}: {
+  label: string;
+  pressed?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      aria-pressed={pressed}
+      title={label}
+      className={cn(
+        "pressable inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-40",
+        pressed && "text-foreground",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function coverStatus(row: ItemRow, saving: boolean): string {
   if (row.image.upload) return "Your cover · saving";
   if (row.imageSource === "upload" && row.image.id) return "Your cover";
   if (row.imageSource === "none") return "No cover";
@@ -238,9 +376,9 @@ function CoverPicker({
   saving,
   onChange,
 }: {
-  row: LinkRow;
+  row: ItemRow;
   saving: boolean;
-  onChange: (patch: Partial<LinkRow>) => void;
+  onChange: (patch: Partial<ItemRow>) => void;
 }) {
   const preview = imagePreview(row.image);
   const { error, pick } = useImagePicker(COVER_UPLOAD, (upload) =>

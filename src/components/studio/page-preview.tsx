@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy, ExternalLink, Link2, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ThemeScope } from "@/components/page-theme";
+import { useResolvedTheme } from "@/components/page-theme-context";
 import {
-  ContactDetails,
-  LinkListView,
+  ContactPageBody,
+  LinkHubContent,
   LogoCard,
   MonogramCard,
   PageHeading,
@@ -95,6 +97,10 @@ export function PagePreviewCard({
   linksDraft: LinksDraft;
   contactDraft: ContactDraft;
 }) {
+  const style = pageKind === "links" ? linksDraft : contactDraft;
+  const theme = useResolvedTheme(style.theme);
+  const bannerSrc = imagePreview(style.banner.image);
+  const banner = bannerSrc ? { src: bannerSrc, focus: style.banner.focus } : null;
   let empty: boolean;
   let body: ReactNode;
   if (pageKind === "links") {
@@ -103,11 +109,24 @@ export function PagePreviewCard({
       bio: linksDraft.bio,
       layout: linksDraft.layout,
       logoSrc: imagePreview(linksDraft.logo),
-      links: linksDraft.links.map((row) => ({
-        label: row.label,
-        url: row.url,
-        imageSrc: imagePreview(row.image),
+      items: linksDraft.items.map((row) =>
+        row.type === "link"
+          ? {
+              type: "link" as const,
+              id: row.key,
+              label: row.label,
+              url: row.url,
+              imageSrc: imagePreview(row.image),
+              featured: row.featured,
+            }
+          : { type: row.type, id: row.key, text: row.text },
+      ),
+      socials: linksDraft.socials.map((row) => ({
+        id: row.key,
+        platform: row.platform,
+        value: row.value,
       })),
+      socialsAt: linksDraft.socialsAt,
     });
     const heading = page.title || "Links";
     empty = page.empty;
@@ -116,49 +135,57 @@ export function PagePreviewCard({
         <PageHeading
           title={heading}
           subtitle={page.bio || undefined}
+          banner={banner}
           media={page.logoSrc ? <LogoCard src={page.logoSrc} /> : <MonogramCard text={heading} />}
         />
-        <LinkListView links={page.links} layout={page.layout} onLayoutChange={ignore} />
+        <LinkHubContent
+          blocks={page.blocks}
+          socials={page.socials}
+          socialsAt={page.socialsAt}
+          layout={page.layout}
+          onLayoutChange={ignore}
+        />
       </>
     );
   } else {
-    const { logo, ...details } = contactDraft;
-    const contact = contactPreview({ ...details, logoSrc: imagePreview(logo) });
+    const contact = contactPreview({
+      name: contactDraft.name,
+      org: contactDraft.org,
+      website: contactDraft.website,
+      pronouns: contactDraft.pronouns,
+      jobTitle: contactDraft.jobTitle,
+      note: contactDraft.note,
+      address: contactDraft.address,
+      phones: contactDraft.phones,
+      emails: contactDraft.emails,
+      links: contactDraft.links.map((row) => ({ id: row.key, label: row.label, url: row.url })),
+      socials: contactDraft.socials.map((row) => ({
+        id: row.key,
+        platform: row.platform,
+        value: row.value,
+      })),
+      logoSrc: imagePreview(contactDraft.logo),
+      photoSrc: imagePreview(contactDraft.photo),
+    });
     empty = contact.empty;
-    body = (
-      <>
-        <PageHeading
-          title={contact.name}
-          subtitle={contact.org || undefined}
-          media={
-            contact.logoSrc ? (
-              <LogoCard src={contact.logoSrc} />
-            ) : (
-              <MonogramCard text={contact.name} />
-            )
-          }
-        />
-        <ContactDetails contact={contact} />
-      </>
-    );
+    body = <ContactPageBody view={contact} banner={banner} />;
   }
 
   return (
     <div className="rounded-2xl bg-card p-4 text-card-foreground shadow-border">
-      <div
-        className="flex aspect-square items-center justify-center overflow-hidden rounded-lg bg-well"
-        style={empty ? undefined : { backgroundColor: "var(--color-background)" }}
-      >
+      <div className="flex aspect-square items-center justify-center overflow-hidden rounded-lg bg-well">
         {empty ? (
           <EmptyPagePreview kind={pageKind} />
         ) : (
-          <ScaledPage>
-            {/* The public page's shell and body (routes/l, routes/c), minus the full-height viewport. */}
-            <div className="flex flex-col px-4 pb-12 pt-8">
-              <div className="stagger-in flex flex-col gap-8 pt-4 sm:pt-8">{body}</div>
-              <PublicPageFooter />
-            </div>
-          </ScaledPage>
+          <ThemeScope theme={theme} className="size-full">
+            <ScaledPage>
+              {/* The public page's shell and body (routes/l, routes/c), minus the full-height viewport. */}
+              <div className="flex flex-col px-4 pb-12 pt-8">
+                <div className="stagger-in flex flex-col gap-8 pt-4 sm:pt-8">{body}</div>
+                <PublicPageFooter />
+              </div>
+            </ScaledPage>
+          </ThemeScope>
         )}
       </div>
     </div>
@@ -174,12 +201,14 @@ export function PagePreviewCard({
 function ScaledPage({ children }: { children: ReactNode }) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState<number | null>(null);
+  const [viewportHeight, setViewportHeight] = useState(0);
 
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
     const measure = () => {
       if (viewport.clientWidth > 0) setScale(viewport.clientWidth / PAGE_WIDTH);
+      setViewportHeight(viewport.clientHeight);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -195,11 +224,15 @@ function ScaledPage({ children }: { children: ReactNode }) {
       tabIndex={0}
       className="size-full overflow-y-auto overflow-x-hidden overscroll-contain [contain:inline-size] [scrollbar-gutter:stable] [scrollbar-width:thin] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
+      {/* Painted here too, so a background pattern scales with the page. */}
       <div
         inert
+        className="page-theme"
         style={{
           width: PAGE_WIDTH,
           zoom: scale ?? 1,
+          // Floored: a rounding pixel over would add a scrollbar to short pages.
+          minHeight: scale ? Math.floor(viewportHeight / scale) - 1 : undefined,
           visibility: scale === null ? "hidden" : undefined,
         }}
       >

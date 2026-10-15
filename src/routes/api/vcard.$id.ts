@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { contactToVCard, isCreationId, parseContactData } from "@/lib/creations";
+import { sniffImageMime } from "@/lib/images";
 import { asciiFilename, encodeVCard } from "@/lib/qr";
 
 /** "Save contact" on a contact page: the card as a .vcf download. */
@@ -15,8 +16,20 @@ async function serveVCard(id: string): Promise<Response> {
   if (!row || row.kind !== "contact") return notFound;
   const contact = parseContactData(row.data);
   if (!contact) return notFound;
+  // The photo travels inside the card; contacts apps read JPEG and PNG.
+  let photo: { mime: "image/jpeg" | "image/png"; base64: string } | undefined;
+  if (contact.photoImageId) {
+    const images = await sql<{ bytes: Uint8Array }>`
+      select bytes from images where id = ${contact.photoImageId} and creation_id = ${id}
+    `;
+    const bytes = images[0]?.bytes;
+    const mime = bytes ? sniffImageMime(bytes) : null;
+    if (bytes && (mime === "image/jpeg" || mime === "image/png")) {
+      photo = { mime, base64: Buffer.from(bytes).toString("base64") };
+    }
+  }
   const stem = asciiFilename(contact.name, "png").replace(/\.png$/, "");
-  return new Response(`${encodeVCard(contactToVCard(contact)).replace(/\n/g, "\r\n")}\r\n`, {
+  return new Response(`${encodeVCard(contactToVCard(contact, photo)).replace(/\n/g, "\r\n")}\r\n`, {
     status: 200,
     headers: {
       "Content-Type": "text/vcard; charset=utf-8",

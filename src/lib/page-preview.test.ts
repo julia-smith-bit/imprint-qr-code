@@ -76,6 +76,58 @@ describe("linksPreview", () => {
   });
 });
 
+describe("linksPreview with items and profiles", () => {
+  it("draws headers, texts and a highlighted link like the page does", () => {
+    const preview = linksPreview({
+      ...BASE,
+      items: [
+        { type: "header", id: "h1", text: "Nothing under me" },
+        { type: "header", id: "h2", text: "  Shop " },
+        { type: "link", id: "l1", label: "Store", url: "shop.example", imageSrc: null, featured: true },
+        { type: "link", id: "l2", label: "Sale", url: "shop.example/sale", imageSrc: null, featured: true },
+        { type: "text", id: "t1", text: "Ships worldwide" },
+        { type: "header", id: "h3", text: "Trailing" },
+      ],
+    });
+    assert.deepEqual(
+      preview.blocks.map((block) => [block.kind, block.id]),
+      [
+        ["header", "h2"],
+        ["link", "l1"],
+        ["link", "l2"],
+        ["text", "t1"],
+      ],
+    );
+    // One highlighted link, as on the page.
+    assert.deepEqual(
+      preview.links.map((link) => link.featured),
+      [true, false],
+    );
+  });
+
+  it("shows valid profiles and skips ones still being typed", () => {
+    const preview = linksPreview({
+      ...BASE,
+      items: [],
+      socials: [
+        { id: "s1", platform: "instagram", value: "@imprint.cafe" },
+        { id: "s2", platform: "x", value: "https://evil.example" },
+      ],
+      socialsAt: "bottom",
+    });
+    assert.equal(preview.empty, false);
+    assert.equal(preview.socialsAt, "bottom");
+    assert.deepEqual(preview.socials, [
+      {
+        id: "s1",
+        platform: "instagram",
+        url: "https://www.instagram.com/imprint.cafe/",
+        label: "Instagram: @imprint.cafe",
+      },
+    ]);
+  });
+});
+
 describe("contactPreview", () => {
   const EMPTY = { name: "", org: "", phone: "", email: "", website: "", logoSrc: null };
 
@@ -95,10 +147,41 @@ describe("contactPreview", () => {
     const published = sanitizeContact(input);
     assert.equal(published.state, "ready");
     if (published.state !== "ready") return;
-    const { empty, logoSrc, ...preview } = contactPreview({ ...input, logoSrc: null });
-    assert.equal(empty, false);
-    assert.equal(logoSrc, null);
-    assert.deepEqual(preview, published.data);
+    const preview = contactPreview({ ...input, logoSrc: null });
+    assert.equal(preview.empty, false);
+    assert.equal(preview.logoSrc, null);
+    // Every field the page and the preview share reads the same.
+    for (const key of ["name", "org", "phone", "email", "website", "phones", "emails"] as const) {
+      assert.deepEqual(preview[key], published.data[key], key);
+    }
+  });
+
+  it("matches the published page for the richer details too", () => {
+    const input = {
+      name: "Ada Lovelace",
+      org: "Analytical Engines",
+      website: "",
+      pronouns: " she/her ",
+      jobTitle: "Head of  design",
+      note: "Line one\n\n\n\nLine two",
+      address: "12 Queen St W\n\nToronto, ON\nCanada\nExtra line",
+      phones: [
+        { label: "mobile", value: " +1 416 555 0100 " },
+        { label: "work", value: "" },
+      ],
+      emails: [{ label: "work", value: "ada@example.com" }],
+      links: [{ id: "lnk00001", label: "Book a call", url: "example.com/book" }],
+      socials: [{ id: "soc00001", platform: "instagram" as const, value: "@ada" }],
+    };
+    const published = sanitizeContact(input);
+    assert.equal(published.state, "ready");
+    if (published.state !== "ready") return;
+    const preview = contactPreview({ ...input, logoSrc: null });
+    for (const key of ["pronouns", "jobTitle", "note", "address", "phones", "emails"] as const) {
+      assert.deepEqual(preview[key], published.data[key], key);
+    }
+    assert.deepEqual(preview.links, published.data.links);
+    assert.equal(preview.socials[0]?.url, "https://www.instagram.com/ada/");
   });
 
   it("shows a website that isn't valid yet as typed", () => {

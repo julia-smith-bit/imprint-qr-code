@@ -2,7 +2,7 @@ import { getSql } from "@/lib/db";
 import { readEnv } from "@/lib/env.server";
 import { assertSameSiteRequest } from "@/lib/auth/isolation.server";
 import { isBot, parseNetlifyGeo, parseUserAgent, sanitizeEvent } from "@/lib/analytics";
-import { parseLinksData } from "@/lib/creations";
+import { contactTargets, linksTargets, parseContactData, parseLinksData } from "@/lib/creations";
 import { allowRequest, allowRequestDb, clientKey } from "@/lib/rate-limit";
 import { visitorHash } from "@/lib/visitor-hash";
 
@@ -54,11 +54,22 @@ export async function recordEvent(request: Request, body: unknown): Promise<void
   let targetUrl: string | null = null;
   let targetLabel: string | null = null;
   if (event.type === "click") {
-    if (page.kind !== "links") return;
-    const link = parseLinksData(page.data).links[event.linkIndex ?? -1];
-    if (!link) return;
-    targetUrl = link.url;
-    targetLabel = link.label;
+    // Resolved on the server from the page itself: by the tapped item's id,
+    // or by position for pages that were loaded before items had ids.
+    let target: { url: string; label: string } | undefined;
+    if (page.kind === "links") {
+      const data = parseLinksData(page.data);
+      target = event.targetId
+        ? linksTargets(data).find((item) => item.id === event.targetId)
+        : data.links[event.linkIndex ?? -1];
+    } else if (event.targetId) {
+      // Contact pages: extra links and social profiles.
+      const data = parseContactData(page.data);
+      target = data ? contactTargets(data).find((item) => item.id === event.targetId) : undefined;
+    }
+    if (!target) return;
+    targetUrl = target.url;
+    targetLabel = target.label;
   } else if (event.type === "action") {
     if (page.kind !== "contact") return;
     targetLabel = event.action;

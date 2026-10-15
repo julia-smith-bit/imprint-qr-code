@@ -6,12 +6,13 @@ import {
   FileCode2,
   FolderOpen,
   Link2,
+  Palette,
   QrCode,
   Shuffle,
   UserRound,
 } from "lucide-react";
+import { useResolvedTheme } from "@/components/page-theme-context";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
@@ -48,10 +49,15 @@ import { getCreationForEdit, getLibrary } from "@/lib/creations.functions";
 import {
   checkContactDraft,
   checkLinksDraft,
+  contactDraftFromTemplate,
   contactRequest,
   draftsFromCreation,
   emptyContactDraft,
   emptyLinksDraft,
+  imagePreview,
+  isBlankContactDraft,
+  isBlankLinksDraft,
+  linksDraftFromTemplate,
   linksRequest,
   mergeContactResult,
   mergeLinksResult,
@@ -64,6 +70,10 @@ import { ContactFields } from "@/components/studio/contact-fields";
 import { PageStatus, PasscodeCallout } from "@/components/studio/page-status";
 import { ClaimUsername, type AccountCreated } from "@/components/studio/claim-username";
 import { LinkPanel } from "@/components/studio/page-preview";
+import { ColorField } from "@/components/studio/color-field";
+import { StyleFields } from "@/components/studio/style-fields";
+import { TemplatePicker } from "@/components/studio/template-picker";
+import type { Template } from "@/lib/templates";
 import { Segmented } from "@/components/stats/segmented";
 
 const DEFAULT_CONTENT = "https://example.com";
@@ -80,6 +90,15 @@ type PreviewTab = "qr" | "link";
 const PREVIEW_TABS: readonly { value: PreviewTab; label: string }[] = [
   { value: "qr", label: "QR" },
   { value: "link", label: "Link" },
+];
+
+/** A page's editor: what it says, how it looks, and its QR code. */
+type FormTab = "content" | "style" | "qr";
+
+const FORM_TABS: readonly { value: FormTab; label: string }[] = [
+  { value: "content", label: "Content" },
+  { value: "style", label: "Style" },
+  { value: "qr", label: "QR code" },
 ];
 
 /** Where scanned codes should land: the deployed site, never a dev host. */
@@ -152,6 +171,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [downloaded, setDownloaded] = useState<ExportFormat | null>(null);
   const [previewTab, setPreviewTab] = useState<PreviewTab>("qr");
+  const [formTab, setFormTab] = useState<FormTab>("content");
 
   // Pages (Links, Contact): each tab keeps its own draft and saved id.
   const [linksDraft, setLinksDraft] = useState<LinksDraft>(emptyLinksDraft);
@@ -204,6 +224,18 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
 
   const pageKind = pageKindOf(kind);
   const pageId = pageKind === "links" ? linksId : pageKind === "contact" ? contactId : null;
+  const pageTheme = useResolvedTheme(
+    pageKind === "links" ? linksDraft.theme : pageKind === "contact" ? contactDraft.theme : null,
+  );
+  // Text codes have no page: their QR settings always show.
+  const showQrSettings = !pageKind || formTab === "qr";
+
+  /** Style shows the page; QR code shows the mark. */
+  function chooseFormTab(tab: FormTab) {
+    setFormTab(tab);
+    if (tab === "style") setPreviewTab("link");
+    if (tab === "qr") setPreviewTab("qr");
+  }
   const pageUrl =
     pageKind && pageId && origin ? `${origin}${creationPath(pageKind, pageId)}` : null;
   // The mark carries a scan marker (?s=q) so analytics can tell scans from
@@ -356,6 +388,22 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     if (editId) void navigate({ to: "/", search: {} });
   }
 
+  /** A template for the new page; asks first if anything has been typed. */
+  function applyTemplate(template: Template) {
+    const blank =
+      template.kind === "links" ? isBlankLinksDraft(linksDraft) : isBlankContactDraft(contactDraft);
+    if (
+      !blank &&
+      !window.confirm(
+        `Start from the ${template.name} template? What you've added to this page will be replaced.`,
+      )
+    ) {
+      return;
+    }
+    if (template.kind === "links") setLinksDraft(linksDraftFromTemplate(template));
+    else setContactDraft(contactDraftFromTemplate(template));
+  }
+
   function download(format: ExportFormat) {
     if (!canDownload || !dataUrl || !svgMarkup) return;
     setDownloaded(format);
@@ -498,6 +546,16 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
             </p>
           ) : null}
 
+          {pageKind ? (
+            <Segmented
+              label="Edit"
+              value={formTab}
+              options={FORM_TABS}
+              onChange={chooseFormTab}
+              className="w-full"
+            />
+          ) : null}
+
           {kind === "text" ? (
             <div className="flex flex-col gap-2">
               <div className="flex items-baseline justify-between gap-3">
@@ -539,29 +597,79 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
             />
           ) : null}
 
-          {kind === "vcard" ? (
+          {pageKind && formTab === "content" && !pageId ? (
+            <TemplatePicker kind={pageKind} onPick={applyTemplate} />
+          ) : null}
+
+          {kind === "vcard" && formTab === "content" ? (
             <ContactFields draft={contactDraft} onChange={setContactDraft} />
           ) : null}
 
-          {kind === "links" ? (
+          {kind === "links" && formTab === "content" ? (
             <LinkFields draft={linksDraft} onChange={setLinksDraft} status={linksSync.status} />
           ) : null}
 
-          {claimMode ? <ClaimUsername mode={claimMode} onDone={onAccount} /> : null}
+          {kind === "links" && formTab === "style" ? (
+            <StyleFields
+              style={linksDraft}
+              onStyle={(update) =>
+                setLinksDraft((current) => ({ ...current, ...update(current) }))
+              }
+              layout={linksDraft.layout}
+              onLayout={(layout) => setLinksDraft((current) => ({ ...current, layout }))}
+              logoSrc={imagePreview(linksDraft.logo)}
+              sampleTitle={linksDraft.title}
+            />
+          ) : null}
 
+          {kind === "vcard" && formTab === "style" ? (
+            <StyleFields
+              style={contactDraft}
+              onStyle={(update) =>
+                setContactDraft((current) => ({ ...current, ...update(current) }))
+              }
+              logoSrc={imagePreview(contactDraft.logo)}
+              sampleTitle={contactDraft.name}
+            />
+          ) : null}
+
+          {claimMode && formTab !== "qr" ? (
+            <ClaimUsername mode={claimMode} onDone={onAccount} />
+          ) : null}
+
+          {showQrSettings ? (
+          <>
           <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <p className="text-sm font-medium text-foreground">Colors</p>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={swapColors}
-                className="h-9 px-2 text-muted-foreground"
-              >
-                <Shuffle />
-                Swap
-              </Button>
+              <div className="flex flex-wrap gap-1">
+                {pageKind ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      applyFg(pageTheme.qr.fg);
+                      applyBg(pageTheme.qr.bg);
+                    }}
+                    className="h-9 px-2 text-muted-foreground"
+                    title="QR colors that match the page and still scan well"
+                  >
+                    <Palette />
+                    Use page colors
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={swapColors}
+                  className="h-9 px-2 text-muted-foreground"
+                >
+                  <Shuffle />
+                  Swap
+                </Button>
+              </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -694,6 +802,8 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
               Higher levels survive scratches and smudges, but hold less data.
             </p>
           </fieldset>
+          </>
+          ) : null}
         </div>
 
         <aside className="studio-preview flex flex-col gap-4 lg:sticky lg:top-8">
@@ -806,66 +916,6 @@ function DownloadButton({
       {saved ? <Check /> : <Icon />}
       {saved ? `Saved ${label}` : `Download ${label}`}
     </Button>
-  );
-}
-
-
-
-function ColorField({
-  colorId,
-  hexId,
-  label,
-  value,
-  draft,
-  onDraftChange,
-  onCommit,
-}: {
-  colorId: string;
-  hexId: string;
-  label: string;
-  value: string;
-  draft: string;
-  onDraftChange: (value: string) => void;
-  onCommit: (value: string) => void;
-}) {
-  const invalid = draft !== value && normalizeHex(draft) === null;
-
-  return (
-    <div className="flex flex-col gap-2">
-      <Label htmlFor={colorId}>{label}</Label>
-      <div className="flex gap-2">
-        <input
-          id={colorId}
-          type="color"
-          value={value}
-          onChange={(event) => onCommit(event.target.value)}
-          className="size-11 shrink-0 rounded-md shadow-border"
-          aria-label={`${label} color picker`}
-        />
-        <Input
-          id={hexId}
-          value={draft}
-          onChange={(event) => {
-            const next = event.target.value;
-            onDraftChange(next);
-            const hex = normalizeHex(next, { short: false });
-            if (hex) onCommit(hex);
-          }}
-          onBlur={() => {
-            const hex = normalizeHex(draft);
-            if (hex) onCommit(hex);
-            else onDraftChange(value);
-          }}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-          autoComplete="off"
-          aria-label={`${label} hex value`}
-          aria-invalid={invalid}
-          className="font-mono uppercase"
-        />
-      </div>
-    </div>
   );
 }
 

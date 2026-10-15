@@ -1,25 +1,44 @@
+import { EMAIL_PATTERN, URL_MAX, normalizeLinkUrl } from "./addresses.ts";
+import { FREE_ENTITLEMENTS, type Entitlements } from "./entitlements.ts";
 import { isImageId } from "./images.ts";
 import type { VCardPayload } from "./qr.ts";
+import {
+  parseSocials,
+  sanitizeSocials,
+  socialName,
+  socialUrl,
+  type SocialProfile,
+} from "./socials.ts";
+
+export { EMAIL_PATTERN, URL_MAX, normalizeLinkUrl };
 
 /**
  * Creations are the public pages a QR can open: a page of links (/l/<id>) or
  * a contact page (/c/<id>). Everything here is pure and shared by the studio,
  * the server functions and the public pages.
  */
-export const LINK_MAX = 8;
+/** Links on a free page (plans set their own limit through entitlements). */
+export const LINK_MAX = FREE_ENTITLEMENTS.maxLinks;
 export const LABEL_MAX = 40;
-export const URL_MAX = 500;
 export const TITLE_MAX = 48;
 export const BIO_MAX = 240;
+export const HEADER_MAX = 40;
+export const TEXT_BLOCK_MAX = 240;
 export const NAME_MAX = 80;
 export const ORG_MAX = 80;
 export const PHONE_MAX = 32;
 export const EMAIL_MAX = 120;
 export const CREATION_ID_LENGTH = 16;
+/** Items on a page (links, headers, text, social profiles) are named by 8 characters. */
+export const ITEM_ID_LENGTH = 8;
 
 /** Upload sizes: data-URL characters, enforced again on the server. */
 export const LOGO_UPLOAD = { max: 512, maxChars: 260_000 } as const;
 export const COVER_UPLOAD = { max: 640, maxChars: 320_000 } as const;
+/** A 3:1 photo across the top of a page (page themes). */
+export const BANNER_UPLOAD = { max: 1200, maxChars: 420_000 } as const;
+/** A contact's portrait: JPEG, so it can travel inside "Save contact". */
+export const PHOTO_UPLOAD = { max: 512, maxChars: 200_000, jpeg: true } as const;
 
 export type CreationKind = "links" | "contact";
 export type PageLayout = "simple" | "visual";
@@ -32,36 +51,91 @@ export const PAGE_LAYOUTS: PageLayout[] = ["simple", "visual"];
 export type ImageSource = "auto" | "upload" | "none";
 
 export type LinkItem = {
+  /** Stable name for the link, so a tap is counted on the right one. */
+  id: string;
   label: string;
   url: string;
   imageId: string | null;
   imageSource: ImageSource;
   previewFor: string | null;
+  /** Shown larger, on the accent color. */
+  featured: boolean;
 };
 
-export type LinksData = { bio: string; links: LinkItem[] };
+export type HeaderItem = { type: "header"; id: string; text: string };
+export type TextItem = { type: "text"; id: string; text: string };
+export type LinkEntry = { type: "link" } & LinkItem;
+/** What a Link Hub shows, in order: links, section headers, short texts. */
+export type PageItem = LinkEntry | HeaderItem | TextItem;
+
+export type SocialsPosition = "top" | "bottom";
+
+export type LinksData = {
+  bio: string;
+  items: PageItem[];
+  /** The page's links in order (the link items of `items`). */
+  links: LinkItem[];
+  socials: SocialProfile[];
+  /** The icon row: under the bio, or above the footer. */
+  socialsAt: SocialsPosition;
+};
+
+export const PHONE_LABELS = ["mobile", "work", "home"] as const;
+export type PhoneLabel = (typeof PHONE_LABELS)[number];
+export const EMAIL_LABELS = ["work", "home", "other"] as const;
+export type EmailLabel = (typeof EMAIL_LABELS)[number];
+
+export type ContactPhone = { label: PhoneLabel; value: string };
+export type ContactEmail = { label: EmailLabel; value: string };
+/** An extra link on a contact page ("Book a call"). */
+export type ContactLink = { id: string; label: string; url: string };
 
 export type ContactData = {
   name: string;
   org: string;
+  /**
+   * The first phone and email, kept beside the lists so a previous version
+   * (one phone, one email) still reads the page during a deploy.
+   */
   phone: string;
   email: string;
   website: string;
+  pronouns: string;
+  jobTitle: string;
+  note: string;
+  /** Up to three lines, shown with "Open in Maps". */
+  address: string;
+  phones: ContactPhone[];
+  emails: ContactEmail[];
+  links: ContactLink[];
+  socials: SocialProfile[];
+  /** A portrait, shown in a circle; the logo stays the organization's mark. */
+  photoImageId: string | null;
 };
 
 export type LinkDraft = {
+  type?: "link";
+  id?: string;
   label: string;
   url: string;
   imageId?: string | null;
   imageSource?: ImageSource;
   previewFor?: string | null;
+  featured?: boolean;
 };
+
+export type ItemDraft = LinkDraft | { type: "header" | "text"; id?: string; text: string };
 
 const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 const CREATION_ID = /^[a-z0-9]{16}$/;
+const ITEM_ID = /^[a-z0-9]{8}$/;
 
 export function isCreationId(value: unknown): value is string {
   return typeof value === "string" && CREATION_ID.test(value);
+}
+
+export function isItemId(value: unknown): value is string {
+  return typeof value === "string" && ITEM_ID.test(value);
 }
 
 export function randomId(length: number): string {
@@ -78,29 +152,6 @@ export function creationPath(kind: CreationKind, id: string): string {
   return kind === "links" ? `/l/${id}` : `/c/${id}`;
 }
 
-export function normalizeLinkUrl(value: string): string | null {
-  const trimmed = value.trim();
-  if (!trimmed || trimmed.length > URL_MAX) return null;
-  if (/[\s\u0000]/.test(trimmed)) return null;
-  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed)
-    ? trimmed
-    : `https://${trimmed}`;
-  let url: URL;
-  try {
-    url = new URL(withScheme);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-  if (url.username || url.password) return null;
-  const host = url.hostname;
-  if (!host) return null;
-  const local = host === "localhost" || host.endsWith(".localhost");
-  if (!local && !host.includes(".")) return null;
-  if (url.toString().length > URL_MAX) return null;
-  return url.toString();
-}
-
 export function linkHost(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, "");
@@ -113,8 +164,8 @@ export function cleanLabel(value: string): string {
   return value.replace(/[\r\n\u0000]/g, " ").replace(/\s+/g, " ").trim();
 }
 
-/** Plain-text bio: keeps line breaks (at most one blank line), drops controls. */
-export function cleanBio(value: string): string {
+/** Plain text that keeps line breaks (at most one blank line), drops controls. */
+export function cleanText(value: string, max: number): string {
   return value
     .replace(/\r\n?/g, "\n")
     .replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " ")
@@ -123,15 +174,19 @@ export function cleanBio(value: string): string {
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim()
-    .slice(0, BIO_MAX)
+    .slice(0, max)
     .trim();
+}
+
+export function cleanBio(value: string): string {
+  return cleanText(value, BIO_MAX);
 }
 
 function cleanImageSource(value: unknown): ImageSource {
   return value === "upload" || value === "none" ? value : "auto";
 }
 
-function cleanLink(row: LinkDraft, url: string, label: string): LinkItem {
+function cleanLink(row: LinkDraft, url: string, label: string): Omit<LinkItem, "id" | "featured"> {
   const source = cleanImageSource(row.imageSource);
   const imageId = source !== "none" && isImageId(row.imageId) ? row.imageId : null;
   const previewFor =
@@ -151,20 +206,89 @@ export type LinksSanitize =
       unfinished: boolean;
     };
 
-export function sanitizeLinksPage(input: {
-  title: string;
-  bio?: string;
-  links: LinkDraft[];
-}): LinksSanitize {
+type SanitizeOptions = {
+  entitlements?: Entitlements;
+  /** Names items that arrive without a usable id. */
+  newId?: () => string;
+  /**
+   * `save` (a creator's draft): problems are errors to show. `read` (stored
+   * data): anything odd or over the plan's limits is left off instead, so a
+   * page never disappears because a limit changed.
+   */
+  mode?: "save" | "read";
+};
+
+/** Ids in order of appearance, for items stored before ids existed. */
+function sequentialIds(): () => string {
+  let n = 0;
+  return () => `item${String((n += 1)).padStart(4, "0")}`;
+}
+
+export function sanitizeLinksPage(
+  input: {
+    title: string;
+    bio?: string;
+    items?: readonly ItemDraft[];
+    /** Pages saved before items: a plain list of links. */
+    links?: readonly LinkDraft[];
+    socials?: unknown;
+    socialsAt?: unknown;
+  },
+  options: SanitizeOptions = {},
+): LinksSanitize {
+  const entitlements = options.entitlements ?? FREE_ENTITLEMENTS;
+  const newId = options.newId ?? (() => randomId(ITEM_ID_LENGTH));
+  const reading = options.mode === "read";
   const title = cleanLabel(String(input.title ?? "")).slice(0, TITLE_MAX);
   const bio = cleanBio(String(input.bio ?? ""));
+  const rows: readonly ItemDraft[] = Array.isArray(input.items)
+    ? input.items
+    : Array.isArray(input.links)
+      ? input.links
+      : [];
+
+  const items: PageItem[] = [];
   const links: LinkItem[] = [];
   const sources: number[] = [];
+  const seen = new Set<string>();
+  let headers = 0;
+  let texts = 0;
+  let featured = 0;
   let unfinished = false;
 
-  for (const [index, row] of (Array.isArray(input.links) ? input.links : []).entries()) {
-    const label = cleanLabel(String(row?.label ?? "")).slice(0, LABEL_MAX);
-    const rawUrl = String(row?.url ?? "").trim();
+  const idFor = (value: unknown) => {
+    let id = isItemId(value) && !seen.has(value) ? value : newId();
+    while (seen.has(id)) id = newId();
+    seen.add(id);
+    return id;
+  };
+
+  for (const [index, raw] of rows.entries()) {
+    const row = (raw ?? {}) as ItemDraft;
+    if (row.type === "header" || row.type === "text") {
+      const header = row.type === "header";
+      const text = header
+        ? cleanLabel(String(row.text ?? "")).slice(0, HEADER_MAX)
+        : cleanText(String(row.text ?? ""), TEXT_BLOCK_MAX);
+      if (!text) continue;
+      const count = header ? (headers += 1) : (texts += 1);
+      const max = header ? entitlements.maxHeaders : entitlements.maxTextBlocks;
+      if (count > max) {
+        if (reading) continue;
+        return {
+          state: "invalid",
+          error: header
+            ? `Use at most ${max} section headers.`
+            : `Use at most ${max} text blocks.`,
+        };
+      }
+      items.push({ type: row.type, id: idFor(row.id), text });
+      continue;
+    }
+
+    const link = row as LinkDraft;
+    const label = cleanLabel(String(link.label ?? "")).slice(0, LABEL_MAX);
+    const rawUrl = String(link.url ?? "").trim();
     if (!label && !rawUrl) continue;
     if (!label || !rawUrl) {
       unfinished = true;
@@ -172,56 +296,252 @@ export function sanitizeLinksPage(input: {
     }
     const url = normalizeLinkUrl(rawUrl);
     if (!url) {
+      if (reading) continue;
       return { state: "invalid", error: `“${label}” needs a normal web address.` };
     }
-    links.push(cleanLink(row, url, label));
-    sources.push(index);
-    if (links.length > LINK_MAX) {
-      return { state: "invalid", error: `Use at most ${LINK_MAX} links.` };
+    if (links.length >= entitlements.maxLinks) {
+      if (reading) continue;
+      return { state: "invalid", error: `Use at most ${entitlements.maxLinks} links.` };
     }
+    const isFeatured = link.featured === true && featured < entitlements.maxFeatured;
+    if (isFeatured) featured += 1;
+    const item: LinkItem = { id: idFor(link.id), ...cleanLink(link, url, label), featured: isFeatured };
+    links.push(item);
+    items.push({ type: "link", ...item });
+    sources.push(index);
   }
 
-  if (links.length === 0) {
-    return unfinished
+  let socials: SocialProfile[];
+  if (reading) {
+    socials = parseSocials(input.socials, entitlements.maxSocials).filter((profile) => {
+      if (seen.has(profile.id)) return false;
+      seen.add(profile.id);
+      return true;
+    });
+  } else {
+    const result = sanitizeSocials(input.socials, entitlements.maxSocials, newId);
+    if (result.state === "invalid") return result;
+    // One id space per page: a profile can't share an id with an item.
+    socials = result.socials.map((profile) => ({ ...profile, id: idFor(profile.id) }));
+  }
+  const socialsAt: SocialsPosition = input.socialsAt === "bottom" ? "bottom" : "top";
+
+  if (links.length === 0 && socials.length === 0) {
+    return unfinished && !reading
       ? { state: "invalid", error: "Add a label and a web address for each link." }
       : { state: "empty" };
   }
-  return { state: "ready", title, data: { bio, links }, sources, unfinished };
+  return {
+    state: "ready",
+    title,
+    data: { bio, items, links, socials, socialsAt },
+    sources,
+    unfinished,
+  };
 }
 
-const EMAIL = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]+$/;
+/**
+ * Items as a page shows them: a section header only appears when something
+ * follows it before the next header, so an emptied section disappears.
+ */
+export function visibleItems(items: readonly PageItem[]): PageItem[] {
+  return items.filter((item, index) => {
+    if (item.type !== "header") return true;
+    const next = items[index + 1];
+    return next !== undefined && next.type !== "header";
+  });
+}
+
+/** Something a visitor can tap, as analytics records it. */
+export type PageTarget = { id: string; label: string; url: string };
+
+/** Every tappable item on a Link Hub: its links, then its social profiles. */
+export function linksTargets(data: LinksData): PageTarget[] {
+  return [
+    ...data.links.map((link) => ({ id: link.id, label: link.label, url: link.url })),
+    ...data.socials.map((profile) => ({
+      id: profile.id,
+      label: socialName(profile.platform),
+      url: socialUrl(profile),
+    })),
+  ];
+}
+
 const PHONE = /^[0-9+()./\-\s]{3,}$/;
+export const PRONOUNS_MAX = 40;
+export const JOB_TITLE_MAX = 80;
+export const NOTE_MAX = 240;
+export const ADDRESS_MAX = 160;
 
 export type ContactSanitize =
   | { state: "empty" }
   | { state: "invalid"; error: string }
   | { state: "ready"; title: string; data: ContactData };
 
-export function sanitizeContact(input: Partial<ContactData>): ContactSanitize {
+/** What a contact draft or a stored page may hold (both shapes, before checks). */
+export type ContactInput = Partial<
+  Omit<ContactData, "phones" | "emails" | "links" | "socials">
+> & {
+  phones?: readonly { label?: unknown; value?: unknown }[];
+  emails?: readonly { label?: unknown; value?: unknown }[];
+  links?: readonly { id?: unknown; label?: unknown; url?: unknown }[];
+  socials?: unknown;
+};
+
+function oneOf<T extends string>(list: readonly T[], value: unknown, fallback: T): T {
+  return list.includes(value as T) ? (value as T) : fallback;
+}
+
+/** Up to three lines of plain text. */
+function cleanAddress(value: string): string {
+  return cleanText(value, ADDRESS_MAX).split("\n").filter(Boolean).slice(0, 3).join("\n");
+}
+
+export function sanitizeContact(input: ContactInput, options: SanitizeOptions = {}): ContactSanitize {
+  const entitlements = options.entitlements ?? FREE_ENTITLEMENTS;
+  const newId = options.newId ?? (() => randomId(ITEM_ID_LENGTH));
+  const reading = options.mode === "read";
+  const fail = (error: string): ContactSanitize => ({ state: "invalid", error });
+
   const name = cleanLabel(String(input.name ?? "")).slice(0, NAME_MAX);
   const org = cleanLabel(String(input.org ?? "")).slice(0, ORG_MAX);
-  const phone = cleanLabel(String(input.phone ?? ""));
-  const email = String(input.email ?? "").trim();
+  const pronouns = cleanLabel(String(input.pronouns ?? "")).slice(0, PRONOUNS_MAX);
+  const jobTitle = cleanLabel(String(input.jobTitle ?? "")).slice(0, JOB_TITLE_MAX);
+  const note = cleanText(String(input.note ?? ""), NOTE_MAX);
+  const address = cleanAddress(String(input.address ?? ""));
   const rawWebsite = String(input.website ?? "").trim();
+  // Pages saved before the lists: one phone, one email.
+  const phoneRows = Array.isArray(input.phones)
+    ? input.phones
+    : [{ label: "mobile", value: input.phone ?? "" }];
+  const emailRows = Array.isArray(input.emails)
+    ? input.emails
+    : [{ label: "work", value: input.email ?? "" }];
 
-  if (!name) {
-    return name || org || phone || email || rawWebsite
-      ? { state: "invalid", error: "Add a name to make the contact page." }
-      : { state: "empty" };
+  const phones: ContactPhone[] = [];
+  for (const row of phoneRows) {
+    const value = cleanLabel(String(row?.value ?? ""));
+    if (!value) continue;
+    if (value.length > PHONE_MAX || !PHONE.test(value)) {
+      if (reading) continue;
+      return fail("Use digits, spaces, and + ( ) - for the phone.");
+    }
+    if (phones.length >= entitlements.maxPhones) {
+      if (reading) continue;
+      return fail(`Use at most ${entitlements.maxPhones} phone numbers.`);
+    }
+    phones.push({ label: oneOf(PHONE_LABELS, row?.label, "mobile"), value });
   }
-  if (phone && (phone.length > PHONE_MAX || !PHONE.test(phone))) {
-    return { state: "invalid", error: "Use digits, spaces, and + ( ) - for the phone." };
+
+  const emails: ContactEmail[] = [];
+  for (const row of emailRows) {
+    const value = String(row?.value ?? "").trim();
+    if (!value) continue;
+    if (value.length > EMAIL_MAX || !EMAIL_PATTERN.test(value)) {
+      if (reading) continue;
+      return fail("Check the email address.");
+    }
+    if (emails.length >= entitlements.maxEmails) {
+      if (reading) continue;
+      return fail(`Use at most ${entitlements.maxEmails} email addresses.`);
+    }
+    emails.push({ label: oneOf(EMAIL_LABELS, row?.label, "work"), value });
   }
-  if (email && (email.length > EMAIL_MAX || !EMAIL.test(email))) {
-    return { state: "invalid", error: "Check the email address." };
-  }
+
   let website = "";
   if (rawWebsite) {
     const normalized = normalizeLinkUrl(rawWebsite);
-    if (!normalized) return { state: "invalid", error: "Check the website address." };
-    website = normalized;
+    if (normalized) website = normalized;
+    else if (!reading) return fail("Check the website address.");
   }
-  return { state: "ready", title: name, data: { name, org, phone, email, website } };
+
+  const seen = new Set<string>();
+  const idFor = (value: unknown) => {
+    let id = isItemId(value) && !seen.has(value) ? value : newId();
+    while (seen.has(id)) id = newId();
+    seen.add(id);
+    return id;
+  };
+
+  const links: ContactLink[] = [];
+  for (const row of Array.isArray(input.links) ? input.links : []) {
+    const label = cleanLabel(String(row?.label ?? "")).slice(0, LABEL_MAX);
+    const rawUrl = String(row?.url ?? "").trim();
+    if (!label && !rawUrl) continue;
+    if (!label || !rawUrl) {
+      if (reading) continue;
+      return fail("Add a label and a web address for each extra link.");
+    }
+    const url = normalizeLinkUrl(rawUrl);
+    if (!url) {
+      if (reading) continue;
+      return fail(`“${label}” needs a normal web address.`);
+    }
+    if (links.length >= entitlements.maxContactLinks) {
+      if (reading) continue;
+      return fail(`Use at most ${entitlements.maxContactLinks} extra links.`);
+    }
+    links.push({ id: idFor(row?.id), label, url });
+  }
+
+  let socials: SocialProfile[];
+  if (reading) {
+    socials = parseSocials(input.socials, entitlements.maxSocials).filter((profile) => {
+      if (seen.has(profile.id)) return false;
+      seen.add(profile.id);
+      return true;
+    });
+  } else {
+    const result = sanitizeSocials(input.socials, entitlements.maxSocials, newId);
+    if (result.state === "invalid") return result;
+    socials = result.socials.map((profile) => ({ ...profile, id: idFor(profile.id) }));
+  }
+
+  const photoImageId = isImageId(input.photoImageId) ? input.photoImageId : null;
+
+  if (!name) {
+    const anything =
+      org || pronouns || jobTitle || note || address || rawWebsite ||
+      phones.length || emails.length || links.length || socials.length;
+    return anything && !reading ? fail("Add a name to make the contact page.") : { state: "empty" };
+  }
+  return {
+    state: "ready",
+    title: name,
+    data: {
+      name,
+      org,
+      phone: phones[0]?.value ?? "",
+      email: emails[0]?.value ?? "",
+      website,
+      pronouns,
+      jobTitle,
+      note,
+      address,
+      phones,
+      emails,
+      links,
+      socials,
+      photoImageId,
+    },
+  };
+}
+
+/** Every tappable item on a contact page that analytics names: extra links, then profiles. */
+export function contactTargets(data: ContactData): PageTarget[] {
+  return [
+    ...data.links.map((link) => ({ id: link.id, label: link.label, url: link.url })),
+    ...data.socials.map((profile) => ({
+      id: profile.id,
+      label: socialName(profile.platform),
+      url: socialUrl(profile),
+    })),
+  ];
+}
+
+/** A maps search for the address (a plain link: nothing loads from a map service). */
+export function mapsUrl(address: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address.replace(/\n/g, ", "))}`;
 }
 
 function parseJson(value: unknown): unknown {
@@ -233,30 +553,82 @@ function parseJson(value: unknown): unknown {
   }
 }
 
-/** Stored JSON back into a page, re-validated so old/odd rows stay safe. */
-export function parseLinksData(value: unknown): LinksData {
-  const raw = parseJson(value) as { bio?: unknown; links?: unknown } | null;
-  const result = sanitizeLinksPage({
-    title: "",
-    bio: typeof raw?.bio === "string" ? raw.bio : "",
-    links: Array.isArray(raw?.links) ? (raw.links as LinkDraft[]) : [],
-  });
-  return result.state === "ready" ? result.data : { bio: "", links: [] };
+const EMPTY_LINKS: LinksData = { bio: "", items: [], links: [], socials: [], socialsAt: "top" };
+
+/**
+ * Stored JSON back into a page, re-validated so old or odd rows stay safe.
+ * Reads both shapes: `{ v: 2, items, socials }` and the original `{ links }`.
+ * Items stored without ids get ones from their position, the same every read.
+ */
+export function parseLinksData(value: unknown, entitlements?: Entitlements): LinksData {
+  const raw = parseJson(value) as {
+    bio?: unknown;
+    items?: unknown;
+    links?: unknown;
+    socials?: unknown;
+    socialsAt?: unknown;
+  } | null;
+  const result = sanitizeLinksPage(
+    {
+      title: "",
+      bio: typeof raw?.bio === "string" ? raw.bio : "",
+      items: Array.isArray(raw?.items) ? (raw.items as ItemDraft[]) : undefined,
+      links: Array.isArray(raw?.links) ? (raw.links as LinkDraft[]) : undefined,
+      socials: raw?.socials,
+      socialsAt: raw?.socialsAt,
+    },
+    { entitlements, newId: sequentialIds(), mode: "read" },
+  );
+  return result.state === "ready" ? result.data : { ...EMPTY_LINKS };
 }
 
-export function parseContactData(value: unknown): ContactData | null {
-  const raw = parseJson(value) as Partial<ContactData> | null;
-  const result = sanitizeContact(raw ?? {});
+/**
+ * A Link Hub as stored. `links` is written beside `items` for one release,
+ * so a previous version still serving during a deploy shows the links.
+ */
+export function serializeLinksData(data: LinksData): string {
+  return JSON.stringify({
+    v: 2,
+    bio: data.bio,
+    items: data.items,
+    socials: data.socials,
+    socialsAt: data.socialsAt,
+    links: data.links,
+  });
+}
+
+/**
+ * Stored JSON back into a contact page, re-validated; reads both the original
+ * single phone/email shape and the lists. Anything odd is left off.
+ */
+export function parseContactData(value: unknown, entitlements?: Entitlements): ContactData | null {
+  const raw = parseJson(value) as ContactInput | null;
+  const result = sanitizeContact(raw ?? {}, { entitlements, newId: sequentialIds(), mode: "read" });
   return result.state === "ready" ? result.data : null;
 }
 
-export function contactToVCard(contact: ContactData): VCardPayload {
+/** "Save contact": everything on the page a contacts app can keep. */
+export function contactToVCard(
+  contact: ContactData,
+  photo?: { mime: "image/jpeg" | "image/png"; base64: string },
+): VCardPayload {
   return {
     name: contact.name,
     org: contact.org,
     phone: contact.phone,
     email: contact.email,
     url: contact.website,
+    title: contact.jobTitle,
+    note: contact.note,
+    address: contact.address,
+    phones: contact.phones,
+    emails: contact.emails,
+    urls: contact.links.map((link) => link.url),
+    socials: contact.socials.map((profile) => ({
+      type: profile.platform,
+      url: socialUrl(profile),
+    })),
+    photo,
   };
 }
 

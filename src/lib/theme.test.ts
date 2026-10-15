@@ -1,0 +1,252 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { contrastRatio, minContrast, rgbToHex } from "./color.ts";
+import { FREE_ENTITLEMENTS } from "./entitlements.ts";
+import {
+  BACKDROPS,
+  CARD_STYLES,
+  DEFAULT_THEME,
+  PRESET_LIST,
+  TEXT_CONTRAST,
+  UI_CONTRAST,
+  paletteFromPixels,
+  parseTheme,
+  resolveTheme,
+  sanitizeTheme,
+  serializeTheme,
+  type ResolvedTheme,
+  type ThemeSettings,
+} from "./theme.ts";
+
+/** Every readability rule a page theme promises (WCAG 2.2 AA). */
+function assertReadable(theme: ResolvedTheme, label: string) {
+  const { colors, grounds } = theme;
+  assert.ok(
+    minContrast(colors.foreground, grounds) >= TEXT_CONTRAST,
+    `${label}: text ${colors.foreground} on ${grounds.join(", ")}`,
+  );
+  assert.ok(
+    minContrast(colors.mutedForeground, grounds) >= TEXT_CONTRAST,
+    `${label}: secondary text ${colors.mutedForeground} on ${grounds.join(", ")}`,
+  );
+  assert.ok(
+    contrastRatio(colors.primaryForeground, colors.primary) >= TEXT_CONTRAST,
+    `${label}: button label ${colors.primaryForeground} on ${colors.primary}`,
+  );
+  assert.ok(
+    minContrast(colors.primary, [colors.background, colors.card]) >= UI_CONTRAST,
+    `${label}: accent ${colors.primary} on the page`,
+  );
+  assert.ok(
+    contrastRatio(theme.qr.fg, theme.qr.bg) >= 4,
+    `${label}: QR ${theme.qr.fg} on ${theme.qr.bg}`,
+  );
+}
+
+describe("presets", () => {
+  it("every preset passes every readability rule, with every background", () => {
+    for (const preset of PRESET_LIST) {
+      for (const backdrop of BACKDROPS) {
+        for (const cards of CARD_STYLES) {
+          const theme = resolveTheme({ v: 1, preset: preset.id, backdrop, cards });
+          assertReadable(theme, `${preset.id}/${backdrop}/${cards}`);
+        }
+      }
+    }
+  });
+
+  it("the default theme is Imprint's own look, token for token", () => {
+    const theme = resolveTheme(DEFAULT_THEME);
+    assert.equal(theme.presetId, "paper");
+    assert.deepEqual(theme.adjusted, []);
+    const expected: Record<string, string> = {
+      "--color-background": "#F3EFE8",
+      "--color-foreground": "#1A1814",
+      "--color-card": "#FAF8F4",
+      "--color-muted-foreground": "#6F6A62",
+      "--color-border": "#DDD6C8",
+      "--color-primary": "#1A1814",
+      "--color-primary-foreground": "#FAF8F4",
+      "--color-well": "#E8E2D6",
+      "--font-display": '"Instrument Serif", ui-serif, Georgia, "Times New Roman", serif',
+      "--tracking-display": "-0.03em",
+      "--radius-lg": "1rem",
+      "--radius-2xl": "2rem",
+      "--page-backdrop": "none",
+      "--page-shadow-border":
+        "0px 0px 0px 1px rgba(26, 24, 20, 0.08), 0px 1px 2px -1px rgba(26, 24, 20, 0.06), 0px 2px 8px 0px rgba(26, 24, 20, 0.04)",
+      "--page-shadow-border-hover":
+        "0px 0px 0px 1px rgba(26, 24, 20, 0.12), 0px 2px 8px -1px rgba(26, 24, 20, 0.08), 0px 8px 20px 0px rgba(26, 24, 20, 0.06)",
+    };
+    for (const [name, value] of Object.entries(expected)) {
+      assert.equal(theme.vars[name], value, name);
+    }
+    assert.equal(theme.branding, true);
+    assert.equal(theme.scheme, "light");
+  });
+
+  it("dark presets say so, for form controls and the browser bar", () => {
+    assert.equal(resolveTheme({ v: 1, preset: "ink" }).scheme, "dark");
+    assert.equal(resolveTheme({ v: 1, preset: "blueprint" }).scheme, "dark");
+  });
+
+  it("suggests QR colors that are dark on light", () => {
+    const blueprint = resolveTheme({ v: 1, preset: "blueprint" });
+    assert.equal(blueprint.qr.bg, "#FFFFFF");
+    const navy = resolveTheme({ v: 1, preset: "navy" });
+    assert.equal(navy.qr.fg, "#1E3A5F");
+  });
+});
+
+describe("custom palettes", () => {
+  it("500 random palettes always resolve to readable pages", () => {
+    let seed = 7;
+    const random = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const color = () => rgbToHex({ r: random() * 255, g: random() * 255, b: random() * 255 });
+    for (let i = 0; i < 500; i += 1) {
+      const settings: ThemeSettings = {
+        v: 1,
+        preset: PRESET_LIST[i % PRESET_LIST.length]!.id,
+        palette: { background: color(), ink: color(), surface: color(), accent: color() },
+        backdrop: BACKDROPS[i % BACKDROPS.length],
+        cards: CARD_STYLES[i % CARD_STYLES.length],
+      };
+      assertReadable(resolveTheme(settings), `palette ${i} ${JSON.stringify(settings.palette)}`);
+    }
+  });
+
+  it("reports which seed colors it adjusted", () => {
+    const theme = resolveTheme({
+      v: 1,
+      preset: "paper",
+      palette: { background: "#FFFFFF", ink: "#BBBBBB", surface: "#FFFFFF", accent: "#EEEEEE" },
+    });
+    assert.deepEqual(theme.adjusted, ["ink", "accent"]);
+  });
+});
+
+describe("sanitizeTheme", () => {
+  it("keeps only known settings with allowed values", () => {
+    const theme = sanitizeTheme({
+      preset: "riso",
+      font: "comic-sans",
+      corners: "round",
+      cards: "outline",
+      extra: "<script>",
+      banner: { imageId: "not-an-image-id", focus: "top" },
+    });
+    assert.deepEqual(theme, { v: 1, preset: "riso", corners: "round" });
+  });
+
+  it("drops settings equal to the preset's own", () => {
+    assert.deepEqual(sanitizeTheme({ preset: "navy", font: "bookish", cards: "outline" }), {
+      v: 1,
+      preset: "navy",
+    });
+  });
+
+  it("rejects anything that isn't a plain hex color", () => {
+    for (const bad of [
+      "red;}body{display:none",
+      "url(javascript:alert(1))",
+      "expression(alert(1))",
+      "#12345",
+      "var(--x)",
+    ]) {
+      const theme = sanitizeTheme({
+        preset: "paper",
+        palette: { background: bad, ink: "#111111", surface: "#FFFFFF", accent: "#111111" },
+      });
+      assert.equal(theme.palette, undefined, bad);
+    }
+    const ok = sanitizeTheme({
+      preset: "paper",
+      palette: { background: "fafafa", ink: "#111111", surface: "#ffffff", accent: "#111111" },
+    });
+    assert.deepEqual(ok.palette, {
+      background: "#FAFAFA",
+      ink: "#111111",
+      surface: "#FFFFFF",
+      accent: "#111111",
+    });
+  });
+
+  it("falls back to Paper for unknown presets and broken JSON", () => {
+    assert.deepEqual(sanitizeTheme({ preset: "neon" }), DEFAULT_THEME);
+    assert.deepEqual(parseTheme("{not json"), DEFAULT_THEME);
+    assert.deepEqual(parseTheme("{}"), DEFAULT_THEME);
+    assert.deepEqual(parseTheme(`{"preset":"ink","pad":"${"x".repeat(3000)}"}`), DEFAULT_THEME);
+  });
+
+  it("round-trips through storage", () => {
+    const theme: ThemeSettings = {
+      v: 1,
+      preset: "forest",
+      corners: "sharp",
+      banner: { imageId: "abcdefghij0123456789", focus: "top" },
+    };
+    assert.deepEqual(parseTheme(serializeTheme(theme)), theme);
+  });
+});
+
+describe("paletteFromPixels", () => {
+  const fill = (rgb: [number, number, number], count: number) =>
+    Array.from({ length: count }, () => rgb);
+
+  it("builds three readable palettes around a logo's brand color", () => {
+    // A red mark on a white square, with a little black text.
+    const pixels = [
+      ...fill([255, 255, 255], 600),
+      ...fill([214, 40, 40], 300),
+      ...fill([20, 20, 20], 100),
+    ];
+    const palettes = paletteFromPixels(pixels);
+    assert.deepEqual(
+      palettes.map((p) => p.name),
+      ["Light", "Tinted", "Dark"],
+    );
+    const light = palettes[0]!.palette;
+    assert.equal(light.accent, "#D62828");
+    for (const { name, palette } of palettes) {
+      assertReadable(resolveTheme({ v: 1, preset: "paper", palette }), `logo ${name}`);
+    }
+    assert.equal(
+      resolveTheme({ v: 1, preset: "paper", palette: palettes[2]!.palette }).scheme,
+      "dark",
+    );
+  });
+
+  it("gives neutral palettes for a black-and-white logo", () => {
+    const palettes = paletteFromPixels([...fill([0, 0, 0], 50), ...fill([255, 255, 255], 50)]);
+    assert.equal(palettes.length, 3);
+    const background = palettes[0]!.palette.background;
+    const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(background.slice(i, i + 2), 16));
+    assert.ok(Math.max(r!, g!, b!) - Math.min(r!, g!, b!) <= 2);
+  });
+
+  it("returns nothing without pixels", () => {
+    assert.deepEqual(paletteFromPixels([]), []);
+  });
+});
+
+describe("entitlements", () => {
+  it("ignores what the plan doesn't include, keeping the preset's look", () => {
+    const settings: ThemeSettings = {
+      v: 1,
+      preset: "navy",
+      palette: { background: "#000000", ink: "#FFFFFF", surface: "#111111", accent: "#FFFFFF" },
+      hideBranding: true,
+    };
+    const limited = resolveTheme(settings, { ...FREE_ENTITLEMENTS, customColors: false });
+    assert.equal(limited.colors.background, "#F7F4EF");
+    // Hiding the footer needs a plan that allows it; none does yet.
+    assert.equal(resolveTheme(settings).branding, true);
+    assert.equal(
+      resolveTheme(settings, { ...FREE_ENTITLEMENTS, hideBranding: true }).branding,
+      false,
+    );
+  });
+});

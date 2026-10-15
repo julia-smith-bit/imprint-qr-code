@@ -54,6 +54,7 @@ describe("sanitizeEvent", () => {
       utmSource: "newsletter",
       utmMedium: null,
       utmCampaign: "spring",
+      targetId: null,
       linkIndex: null,
       action: null,
     });
@@ -66,6 +67,20 @@ describe("sanitizeEvent", () => {
     assert.equal(sanitizeEvent({ id: ID, type: "click", source: "link" }, "h"), null);
     assert.equal(sanitizeEvent({ id: ID, type: "click", source: "link", index: -1 }, "h"), null);
     assert.equal(sanitizeEvent({ id: ID, type: "click", source: "link", index: 1.5 }, "h"), null);
+  });
+  it("takes a tapped item's id, with or without a position", () => {
+    const byId = sanitizeEvent({ id: ID, type: "click", source: "qr", target: "k3n8x2pq" }, "h");
+    assert.equal(byId?.targetId, "k3n8x2pq");
+    assert.equal(byId?.linkIndex, null);
+    const both = sanitizeEvent(
+      { id: ID, type: "click", source: "link", target: "k3n8x2pq", index: 1 },
+      "h",
+    );
+    assert.deepEqual([both?.targetId, both?.linkIndex], ["k3n8x2pq", 1]);
+    // A malformed id is ignored; the position still counts.
+    const odd = sanitizeEvent({ id: ID, type: "click", source: "link", target: "../x", index: 0 }, "h");
+    assert.deepEqual([odd?.targetId, odd?.linkIndex], [null, 0]);
+    assert.equal(sanitizeEvent({ id: ID, type: "click", source: "link", target: "<x>" }, "h"), null);
   });
   it("needs a known contact action", () => {
     assert.equal(sanitizeEvent({ id: ID, type: "action", source: "qr", action: "save" }, "h")?.action, "save");

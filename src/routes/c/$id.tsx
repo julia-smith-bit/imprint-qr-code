@@ -1,22 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
-import {
-  ContactDetails,
-  LogoCard,
-  MissingPage,
-  MonogramCard,
-  PageHeading,
-  PublicPageShell,
-} from "@/components/public-page";
+import { ContactPageBody, MissingPage, PublicPageShell } from "@/components/public-page";
+import { pageBanner, useResolvedTheme } from "@/components/page-theme-context";
 import { usePageTracking } from "@/components/use-page-tracking";
+import { contactView } from "@/lib/contact-page";
 import { getPublicCreation } from "@/lib/creations.functions";
+import { resolveTheme } from "@/lib/theme";
 
 export const Route = createFileRoute("/c/$id")({
   loader: ({ params }) => getPublicCreation({ data: { id: params.id, kind: "contact" } }),
   head: ({ loaderData }) => {
-    const name = loaderData?.kind === "contact" ? loaderData.data.name : "";
-    const org = loaderData?.kind === "contact" ? loaderData.data.org : "";
+    const contact = loaderData?.kind === "contact" ? loaderData.data : null;
+    const name = contact?.name ?? "";
+    const role = [contact?.jobTitle, contact?.org].filter(Boolean).join(", ");
     const title = name ? `${name} · Imprint` : "Contact · Imprint";
-    const description = org ? `${name}, ${org}` : name || "A contact card from Imprint.";
+    const description = role ? `${name}, ${role}` : name || "A contact card from Imprint.";
     return {
       meta: [
         { title },
@@ -24,6 +21,7 @@ export const Route = createFileRoute("/c/$id")({
         { property: "og:title", content: title },
         { property: "og:description", content: description },
         { property: "og:type", content: "profile" },
+        { name: "theme-color", content: resolveTheme(loaderData?.theme).colors.background },
       ],
     };
   },
@@ -33,7 +31,8 @@ export const Route = createFileRoute("/c/$id")({
 function ContactPage() {
   const page = Route.useLoaderData();
   const { id } = Route.useParams();
-  const { trackAction } = usePageTracking(id);
+  const { trackAction, trackClick } = usePageTracking(id);
+  const theme = useResolvedTheme(page?.theme);
 
   if (!page || page.kind !== "contact") {
     return (
@@ -43,26 +42,15 @@ function ContactPage() {
     );
   }
 
-  const contact = page.data;
   return (
-    <PublicPageShell>
+    <PublicPageShell theme={theme}>
       <div className="stagger-in flex flex-col gap-8 pt-4 sm:pt-8">
-        <PageHeading
-          title={contact.name}
-          subtitle={contact.org || undefined}
-          media={
-            page.logoImageId ? (
-              <LogoCard imageId={page.logoImageId} />
-            ) : (
-              <MonogramCard text={contact.name} />
-            )
-          }
-        />
-
-        <ContactDetails
-          contact={contact}
+        <ContactPageBody
+          view={contactView(page.data, page.logoImageId)}
+          banner={pageBanner(theme)}
           saveHref={`/api/vcard/${id}`}
           onAction={trackAction}
+          onOpen={trackClick}
         />
       </div>
     </PublicPageShell>

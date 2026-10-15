@@ -9,16 +9,29 @@ import {
   randomId,
   sanitizeContact,
   sanitizeLinksPage,
+  serializeLinksData,
   type ContactData,
+  type ContactInput,
   type CreationKind,
+  type ItemDraft,
   type LinkDraft,
   type LinkItem,
   type LinksData,
   type PageLayout,
+  type SocialsPosition,
 } from "@/lib/creations";
+import { entitlementsFor } from "@/lib/entitlements";
 import { IMAGE_ID_LENGTH, decodeImageDataUrl, isImageId } from "@/lib/images";
 import { isPasscodeShape, normalizePasscode, passcodeHash } from "@/lib/library";
 import { DB_LIMITS, HUB_SAVE_MAX, allowRequest, clientKey } from "@/lib/rate-limit";
+import {
+  applyEntitlements,
+  parseTheme,
+  sanitizeTheme,
+  serializeTheme,
+  type BannerFocus,
+  type ThemeSettings,
+} from "@/lib/theme";
 import { normalizeUsername } from "@/lib/username";
 
 // ---------- shared server helpers (dynamic imports keep them out of the client)
@@ -54,8 +67,8 @@ const NEEDS_ACCOUNT = "Choose a username to save your page.";
 type Sql = Awaited<ReturnType<typeof db>>;
 
 async function ownedCreation(sql: Sql, id: string, libraryId: string) {
-  const rows = await sql<{ library_id: string; kind: CreationKind }>`
-    select library_id, kind from creations where id = ${id}
+  const rows = await sql<{ library_id: string; kind: CreationKind; theme: string }>`
+    select library_id, kind, theme from creations where id = ${id}
   `;
   const row = rows[0];
   if (!row || row.library_id !== libraryId) return null;
@@ -106,19 +119,34 @@ export type SaveCreationInput = {
   layout?: PageLayout;
   title?: string;
   bio?: string;
+  /** Link Hub content in order: links, section headers, text blocks. */
+  items?: ItemDraft[];
+  /** Before items existed: links only (still accepted). */
   links?: LinkDraft[];
-  contact?: Partial<ContactData>;
+  socials?: unknown[];
+  socialsAt?: SocialsPosition;
+  contact?: ContactInput;
+  /** A new contact photo as a data URL (its stored id then goes in the contact). */
+  photoUpload?: string;
   /** Existing logo to keep (null clears it). Ignored when `logoUpload` is set. */
   logoImageId?: string | null;
   logoUpload?: string;
   /** New covers as data URLs, keyed by the index of the row in `links`. */
   coverUploads?: Record<string, string>;
+  /** How the page looks. Left out: the stored theme is kept as it is. */
+  theme?: ThemeSettings;
+  /** A new banner photo as a data URL (its stored id then goes in the theme). */
+  bannerUpload?: string;
+  bannerFocus?: BannerFocus;
 };
 
 export type SaveCreationResult = {
   id: string;
   path: string;
   logoImageId: string | null;
+  bannerImageId: string | null;
+  /** Contact pages: the stored photo. */
+  photoImageId: string | null;
   links: LinkItem[];
 };
 
@@ -129,16 +157,34 @@ export const saveCreation = createServerFn({ method: "POST" })
     const kind: CreationKind = data.kind === "contact" ? "contact" : "links";
     const layout: PageLayout = isPageLayout(data.layout) ? data.layout : "simple";
 
+    if (!allowRequest(await requestKey("save"), Date.now(), HUB_SAVE_MAX).ok) {
+      throw new Error("Too many saves. Wait a moment and try again.");
+    }
+    if (data.id && !isCreationId(data.id)) throw new Error("Could not save this page.");
+    // Libraries are only made by createAccount, behind its own limits.
+    const current = await session();
+    if (!current) throw new Error(data.id ? LOCKED_MESSAGE : NEEDS_ACCOUNT);
+    if (!current.username) throw new Error(NEEDS_ACCOUNT);
+    const libraryId = current.libraryId;
+    const entitlements = entitlementsFor(libraryId);
+
     let title: string;
     let links: LinkItem[] = [];
     let sources: number[] = [];
     let payload: LinksData | ContactData;
     if (kind === "links") {
-      const result = sanitizeLinksPage({
-        title: String(data.title ?? ""),
-        bio: String(data.bio ?? ""),
-        links: Array.isArray(data.links) ? data.links : [],
-      });
+      const result = sanitizeLinksPage(
+        {
+          title: String(data.title ?? ""),
+          bio: String(data.bio ?? ""),
+          // An older studio sends `links`; the current one sends `items`.
+          items: Array.isArray(data.items) ? data.items : undefined,
+          links: Array.isArray(data.links) ? data.links : undefined,
+          socials: data.socials,
+          socialsAt: data.socialsAt,
+        },
+        { entitlements },
+      );
       if (result.state !== "ready") {
         throw new Error(result.state === "invalid" ? result.error : "Add at least one link.");
       }
@@ -147,7 +193,7 @@ export const saveCreation = createServerFn({ method: "POST" })
       sources = result.sources;
       payload = result.data;
     } else {
-      const result = sanitizeContact(data.contact ?? {});
+      const result = sanitizeContact(data.contact ?? {}, { entitlements });
       if (result.state !== "ready") {
         throw new Error(result.state === "invalid" ? result.error : "Add a name.");
       }
@@ -167,26 +213,26 @@ export const saveCreation = createServerFn({ method: "POST" })
       }
       coverUploads.set(index, image);
     }
+    const bannerUpload =
+      data.bannerUpload === undefined ? undefined : decodeImageDataUrl(data.bannerUpload);
+    if (bannerUpload === null) throw new Error("Use a PNG, JPG, or WebP banner photo.");
+    const photoUpload =
+      kind === "contact" && data.photoUpload !== undefined
+        ? decodeImageDataUrl(data.photoUpload)
+        : undefined;
+    if (photoUpload === null) throw new Error("Use a PNG, JPG, or WebP photo.");
 
-    if (!allowRequest(await requestKey("save"), Date.now(), HUB_SAVE_MAX).ok) {
-      throw new Error("Too many saves. Wait a moment and try again.");
-    }
-
-    if (data.id && !isCreationId(data.id)) throw new Error("Could not save this page.");
-    // Libraries are only made by createAccount, behind its own limits.
-    const current = await session();
-    if (!current) throw new Error(data.id ? LOCKED_MESSAGE : NEEDS_ACCOUNT);
-    if (!current.username) throw new Error(NEEDS_ACCOUNT);
     const sql = await db();
-    const libraryId = current.libraryId;
 
     let id: string;
+    let storedTheme: ThemeSettings | null = null;
     if (data.id) {
       const owned = await ownedCreation(sql, data.id, libraryId);
       if (!owned || owned.kind !== kind) {
         throw new Error("This page belongs to a different passcode.");
       }
       id = data.id;
+      storedTheme = parseTheme(owned.theme);
     } else {
       id = randomId(CREATION_ID_LENGTH);
       await sql`
@@ -208,6 +254,15 @@ export const saveCreation = createServerFn({ method: "POST" })
       ? await insertImage(sql, libraryId, id, logoUpload)
       : keep(data.logoImageId);
 
+    let photoImageId: string | null = null;
+    if (kind === "contact") {
+      const contact = payload as ContactData;
+      photoImageId = photoUpload
+        ? await insertImage(sql, libraryId, id, photoUpload)
+        : keep(contact.photoImageId);
+      payload = { ...contact, photoImageId };
+    }
+
     if (kind === "links") {
       for (const [index, link] of links.entries()) {
         const upload = coverUploads.get(sources[index] ?? -1);
@@ -221,18 +276,51 @@ export const saveCreation = createServerFn({ method: "POST" })
         }
       }
       await resolveAutoCovers(sql, libraryId, id, links);
-      payload = { ...(payload as LinksData), links };
+      // Items carry copies of the links: refresh them with the settled covers.
+      const byId = new Map(links.map((link) => [link.id, link]));
+      const linksData = payload as LinksData;
+      payload = {
+        ...linksData,
+        links,
+        items: linksData.items.map((item) =>
+          item.type === "link" ? { type: "link" as const, ...(byId.get(item.id) ?? item) } : item,
+        ),
+      };
     }
 
-    const referenced = [logoImageId, ...links.map((link) => link.imageId)].filter(
-      (value): value is string => Boolean(value),
-    );
+    // The theme is stored as chosen (sanitized); the plan's limits apply when
+    // the page is shown, so a lapsed plan keeps the creator's choices.
+    // Its banner may only be an image of this page, or a new upload.
+    const theme = data.theme === undefined ? null : sanitizeTheme(data.theme);
+    let bannerImageId: string | null = null;
+    if (theme) {
+      if (bannerUpload && entitlementsFor(libraryId).banner) {
+        bannerImageId = await insertImage(sql, libraryId, id, bannerUpload);
+        theme.banner = { imageId: bannerImageId, focus: data.bannerFocus ?? "center" };
+      } else if (theme.banner && existing.has(theme.banner.imageId)) {
+        bannerImageId = theme.banner.imageId;
+      } else {
+        delete theme.banner;
+      }
+    } else {
+      // No theme sent (an older studio): the stored banner stays, so must its image.
+      bannerImageId = keep(storedTheme?.banner?.imageId);
+    }
+
+    const referenced = [
+      logoImageId,
+      bannerImageId,
+      photoImageId,
+      ...links.map((link) => link.imageId),
+    ].filter((value): value is string => Boolean(value));
+    const themeJson = theme ? serializeTheme(theme) : null;
     await sql`
       update creations
       set title = ${title},
           layout = ${layout},
-          data = ${JSON.stringify(payload)},
+          data = ${kind === "links" ? serializeLinksData(payload as LinksData) : JSON.stringify(payload)},
           logo_image_id = ${logoImageId},
+          theme = coalesce(${themeJson}::text, theme),
           updated_at = now()
       where id = ${id}
     `;
@@ -242,7 +330,7 @@ export const saveCreation = createServerFn({ method: "POST" })
       where creation_id = ${id} and not (id = any(${referenced}::text[]))
     `;
 
-    return { id, path: creationPath(kind, id), logoImageId, links };
+    return { id, path: creationPath(kind, id), logoImageId, bannerImageId, photoImageId, links };
   });
 
 // ---------- public read
@@ -254,6 +342,8 @@ export type PublicCreation =
       layout: PageLayout;
       logoImageId: string | null;
       data: LinksData;
+      /** The theme in effect: the owner's choices within their plan. */
+      theme: ThemeSettings;
     }
   | {
       kind: "contact";
@@ -261,6 +351,7 @@ export type PublicCreation =
       layout: PageLayout;
       logoImageId: string | null;
       data: ContactData;
+      theme: ThemeSettings;
     };
 
 type CreationRow = {
@@ -271,19 +362,24 @@ type CreationRow = {
   data: string;
   logo_image_id: string | null;
   updated_at: string | Date;
+  library_id?: string;
+  theme?: string;
 };
 
 function toPublic(row: CreationRow): PublicCreation | null {
   const layout = isPageLayout(row.layout) ? row.layout : "simple";
   const logoImageId = isImageId(row.logo_image_id) ? row.logo_image_id : null;
+  // Re-validated on every read, then limited to what the owner's plan allows.
+  const entitlements = entitlementsFor(row.library_id ?? null);
+  const theme = applyEntitlements(parseTheme(row.theme), entitlements);
   if (row.kind === "links") {
-    const data = parseLinksData(row.data);
-    if (data.links.length === 0) return null;
-    return { kind: "links", title: row.title.trim(), layout, logoImageId, data };
+    const data = parseLinksData(row.data, entitlements);
+    if (data.links.length === 0 && data.socials.length === 0) return null;
+    return { kind: "links", title: row.title.trim(), layout, logoImageId, data, theme };
   }
-  const data = parseContactData(row.data);
+  const data = parseContactData(row.data, entitlements);
   if (!data) return null;
-  return { kind: "contact", title: row.title.trim(), layout, logoImageId, data };
+  return { kind: "contact", title: row.title.trim(), layout, logoImageId, data, theme };
 }
 
 export const getPublicCreation = createServerFn({ method: "GET" })
@@ -292,7 +388,7 @@ export const getPublicCreation = createServerFn({ method: "GET" })
     if (!isCreationId(data.id)) return null;
     const sql = await db();
     const rows = await sql<CreationRow>`
-      select id, kind, title, layout, data, logo_image_id, updated_at
+      select id, library_id, kind, title, layout, data, logo_image_id, theme, updated_at
       from creations where id = ${data.id}
     `;
     const row = rows[0];
@@ -400,7 +496,7 @@ export const getCreationForEdit = createServerFn({ method: "GET" })
     if (!isCreationId(data.id)) throw new Error("This page doesn't exist.");
     const sql = await db();
     const rows = await sql<CreationRow & { library_id: string }>`
-      select id, library_id, kind, title, layout, data, logo_image_id, updated_at
+      select id, library_id, kind, title, layout, data, logo_image_id, theme, updated_at
       from creations where id = ${data.id}
     `;
     const row = rows[0];
@@ -409,7 +505,8 @@ export const getCreationForEdit = createServerFn({ method: "GET" })
     }
     const creation = toPublic(row);
     if (!creation) throw new Error("This page can't be opened for editing.");
-    return { ...creation, id: row.id };
+    // The owner edits their own choices, including any their plan doesn't show.
+    return { ...creation, id: row.id, theme: parseTheme(row.theme) };
   });
 
 export const deleteCreation = createServerFn({ method: "POST" })
