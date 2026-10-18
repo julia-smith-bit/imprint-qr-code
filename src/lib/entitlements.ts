@@ -14,6 +14,8 @@ export type Entitlements = {
   allFonts: boolean;
   /** A photo across the top of the page. */
   banner: boolean;
+  /** The photo behind the whole page (otherwise it shows as the banner). */
+  pagePhoto: boolean;
   /** Hide "Powered by Imprint" (the privacy line and report link always stay). */
   hideBranding: boolean;
   maxLinks: number;
@@ -31,6 +33,7 @@ export const FREE_ENTITLEMENTS: Entitlements = {
   customColors: true,
   allFonts: true,
   banner: true,
+  pagePhoto: true,
   hideBranding: false,
   maxLinks: 12,
   maxHeaders: 6,

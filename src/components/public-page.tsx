@@ -20,7 +20,7 @@ import { contactRowLabel, type ContactView } from "@/lib/contact-page";
 import { linkHost, mapsUrl, type PageLayout } from "@/lib/creations";
 import { imageSrc } from "@/lib/images";
 import type { PageBlock, PageLink, PageSocial } from "@/lib/link-hub";
-import type { BannerFocus, ResolvedTheme } from "@/lib/theme";
+import type { BannerFocus, ResolvedPhoto, ResolvedTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 /** Layout shared by every public page a QR code opens (/l/… and /c/…), in its theme. */
@@ -31,13 +31,78 @@ export function PublicPageShell({
   theme?: ResolvedTheme;
   children: ReactNode;
 }) {
+  // Framed photos stay in the heading; a banner or whole-page photo is drawn here.
+  const photo = theme.photo && theme.photo.display !== "framed" ? theme.photo : null;
   return (
-    <ThemeScope theme={theme} document className="min-h-dvh">
+    <ThemeScope theme={theme} document className={cn("min-h-dvh", photo && "relative isolate")}>
+      {photo ? <PagePhoto photo={photo} src={imageSrc(photo.imageId)} /> : null}
       <main className="page-shell mx-auto flex w-full max-w-md flex-col">
+        {photo ? <PhotoSpacer photo={photo} /> : null}
         {children}
         <PublicPageFooter />
       </main>
     </ThemeScope>
+  );
+}
+
+/**
+ * The page photo behind the content: full width at the top, fading into the
+ * page (banner), or behind the whole page under a tint of its color. Purely
+ * decorative. `preview`: inside the studio's scrolling preview, where the
+ * whole-page photo sticks instead of being fixed to the window.
+ */
+export function PagePhoto({
+  photo,
+  src,
+  preview = false,
+  visibleHeight = 0,
+}: {
+  photo: ResolvedPhoto;
+  src: string;
+  preview?: boolean;
+  /** Preview only: the height of the visible area, which the photo fills. */
+  visibleHeight?: number;
+}) {
+  const position = { objectPosition: `center ${photo.focus}` };
+  if (photo.display === "page") {
+    return (
+      <div
+        aria-hidden
+        className="page-photo-layer"
+        data-blur={photo.blur ? "" : undefined}
+        data-preview={preview ? "" : undefined}
+        style={preview ? { height: visibleHeight, marginBottom: -visibleHeight } : undefined}
+      >
+        <img src={src} alt="" style={position} />
+      </div>
+    );
+  }
+  return (
+    <div aria-hidden className="page-photo-banner">
+      <img src={src} alt="" fetchPriority="high" style={position} />
+    </div>
+  );
+}
+
+/**
+ * Room for the banner above the content. A framed logo or photo sits on the
+ * banner's faded lower edge; with no frame the content starts below it, so
+ * text never sits on the photo.
+ */
+export function PhotoSpacer({ photo }: { photo: ResolvedPhoto }) {
+  const { media } = usePageTheme();
+  if (photo.display !== "banner") return null;
+  return (
+    <div
+      aria-hidden
+      className="shrink-0"
+      style={{
+        height:
+          media === "plain"
+            ? "calc(var(--page-photo-height) - 1.5rem)"
+            : "calc(var(--page-photo-height) - 5.5rem)",
+      }}
+    />
   );
 }
 
@@ -138,7 +203,10 @@ export function PageHeading({
   const overlap = Boolean(banner && media && (round || theme.media === "circle"));
   return (
     <header
-      className={cn("flex flex-col gap-5", left ? "items-start text-left" : "items-center text-center")}
+      className={cn(
+        "flex flex-col gap-5",
+        left ? "items-start text-left" : "items-center text-center",
+      )}
     >
       {banner ? (
         <img
@@ -150,7 +218,12 @@ export function PageHeading({
       ) : null}
       {media ? (
         overlap ? (
-          <div className={cn("relative -mt-16 rounded-full bg-background ring-4 ring-background", left && "ml-4")}>
+          <div
+            className={cn(
+              "relative -mt-16 rounded-full bg-background ring-4 ring-background",
+              left && "ml-4",
+            )}
+          >
             {media}
           </div>
         ) : (
@@ -179,9 +252,7 @@ export function PageHeading({
 export function MissingPage({ what }: { what: string }) {
   return (
     <div className="stagger-in flex flex-col items-center gap-3 pt-16 text-center">
-      <p className="text-xs font-medium uppercase tracking-mark text-muted-foreground">
-        Imprint
-      </p>
+      <p className="text-xs font-medium uppercase tracking-mark text-muted-foreground">Imprint</p>
       <h1 className="font-display text-4xl leading-tight tracking-display text-foreground">
         This page is not here
       </h1>
@@ -267,7 +338,12 @@ export function LinkHubContent({
     <>
       {socialsAt === "top" ? row : null}
       {blocks.some((block) => block.kind === "link") ? (
-        <LinkListView blocks={blocks} layout={layout} onLayoutChange={onLayoutChange} onOpen={onOpen} />
+        <LinkListView
+          blocks={blocks}
+          layout={layout}
+          onLayoutChange={onLayoutChange}
+          onOpen={onOpen}
+        />
       ) : (
         <BlockList blocks={blocks} />
       )}
@@ -294,7 +370,9 @@ export function SocialRow({
         <li key={social.id}>
           <a
             href={social.url}
-            {...(social.platform === "email" ? {} : { target: "_blank", rel: "noopener noreferrer" })}
+            {...(social.platform === "email"
+              ? {}
+              : { target: "_blank", rel: "noopener noreferrer" })}
             {...trackOpen(onOpen, social.id)}
             aria-label={social.label}
             title={social.label}
@@ -406,7 +484,11 @@ export function LinkListView({
               </li>
             ) : block.featured ? (
               <li key={block.id} className="col-span-2 min-w-0">
-                <FeaturedLink link={block} wide {...trackOpen(onOpen, block.id, linkIndex.get(block.id))} />
+                <FeaturedLink
+                  link={block}
+                  wide
+                  {...trackOpen(onOpen, block.id, linkIndex.get(block.id))}
+                />
               </li>
             ) : (
               <li key={block.id} className="min-w-0">
@@ -424,7 +506,10 @@ export function LinkListView({
               </li>
             ) : block.featured ? (
               <li key={block.id}>
-                <FeaturedLink link={block} {...trackOpen(onOpen, block.id, linkIndex.get(block.id))} />
+                <FeaturedLink
+                  link={block}
+                  {...trackOpen(onOpen, block.id, linkIndex.get(block.id))}
+                />
               </li>
             ) : (
               <li key={block.id}>
@@ -458,7 +543,11 @@ export function LinkListView({
 type TrackProps = ReturnType<typeof trackOpen>;
 
 /** The highlighted link: full width, on the theme's accent, with its cover if it has one. */
-function FeaturedLink({ link, wide = false, ...track }: { link: PageLink; wide?: boolean } & TrackProps) {
+function FeaturedLink({
+  link,
+  wide = false,
+  ...track
+}: { link: PageLink; wide?: boolean } & TrackProps) {
   return (
     <a
       href={link.url}
@@ -468,7 +557,12 @@ function FeaturedLink({ link, wide = false, ...track }: { link: PageLink; wide?:
       className="pressable group flex flex-col overflow-hidden rounded-lg bg-primary text-primary-foreground shadow-border hover:shadow-border-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
     >
       {link.imageSrc ? (
-        <span className={cn("relative block w-full overflow-hidden", wide ? "aspect-[16/9]" : "aspect-[2/1]")}>
+        <span
+          className={cn(
+            "relative block w-full overflow-hidden",
+            wide ? "aspect-[16/9]" : "aspect-[2/1]",
+          )}
+        >
           <img
             src={link.imageSrc}
             alt=""
@@ -521,9 +615,7 @@ function CoverCard({ link, ...track }: { link: PageLink } & TrackProps) {
       <span className="flex items-start justify-between gap-2 p-3">
         <span className="min-w-0">
           <span className="line-clamp-2 text-sm font-medium leading-snug">{link.label}</span>
-          <span className="block truncate text-xs text-muted-foreground">
-            {linkHost(link.url)}
-          </span>
+          <span className="block truncate text-xs text-muted-foreground">{linkHost(link.url)}</span>
         </span>
         <ArrowUpRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
       </span>

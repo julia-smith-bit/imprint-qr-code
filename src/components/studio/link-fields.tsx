@@ -2,6 +2,7 @@ import { useId, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  GripVertical,
   Heading,
   ImagePlus,
   Plus,
@@ -36,11 +37,28 @@ import {
   type LinksDraft,
 } from "@/components/studio/drafts";
 import { ImageInput, LogoDrop, useImagePicker } from "@/components/studio/image-drop";
+import { DropLine, MoveAnnouncer, PositionPicker } from "@/components/studio/position-picker";
+import { useDragReorder, useMoveFeedback } from "@/components/studio/use-drag-reorder";
+import { moveItem, positionOptions, shortLabel } from "@/lib/reorder";
 import { SocialFields } from "@/components/studio/social-fields";
 import type { SyncStatus } from "@/components/studio/use-creation-sync";
 
 /** The studio offers what the free plan allows (the server checks again). */
 const LIMITS = FREE_ENTITLEMENTS;
+
+/** What a row is, in the position picker ("Header: Menu"). */
+function describeRow(row: ItemRow): string {
+  if (row.type === "header") return `Header: ${shortLabel(row.text) || "(empty)"}`;
+  if (row.type === "text") return `Text: ${shortLabel(row.text) || "(empty)"}`;
+  return `Link: ${shortLabel(row.label) || "(no label yet)"}`;
+}
+
+/** How a moved row is named when the move is said out loud. */
+function spokenName(row: ItemRow): string {
+  const words = row.type === "link" ? row.label : row.text;
+  const kind = row.type === "link" ? "link" : row.type === "header" ? "header" : "text";
+  return words.trim() ? `${kind} “${shortLabel(words)}”` : `the empty ${kind}`;
+}
 
 export function LinkFields({
   draft,
@@ -69,14 +87,18 @@ export function LinkFields({
   }
 
   function move(index: number, delta: -1 | 1) {
-    onChange((current) => {
-      const target = index + delta;
-      if (target < 0 || target >= current.items.length) return current;
-      const items = [...current.items];
-      [items[index], items[target]] = [items[target]!, items[index]!];
-      return { ...current, items };
-    });
+    onChange((current) => ({ ...current, items: moveItem(current.items, index, index + delta) }));
   }
+
+  const feedback = useMoveFeedback();
+  /** Any position, from the picker or a drop: the rows between shift by one. */
+  function moveTo(from: number, to: number) {
+    const row = draft.items[from];
+    if (!row) return;
+    onChange((current) => ({ ...current, items: moveItem(current.items, from, to) }));
+    feedback.moved(row.key, spokenName(row), to);
+  }
+  const drag = useDragReorder(draft.items.length, moveTo);
 
   /** One highlighted link at a time (the plan's limit): highlighting moves it. */
   function toggleFeatured(key: string) {
@@ -148,7 +170,8 @@ export function LinkFields({
         />
       </div>
 
-      <ul className="flex flex-col gap-3">
+      <MoveAnnouncer message={feedback.message} />
+      <ul className="flex flex-col gap-3" {...drag.listProps()}>
         {draft.items.map((row, index) => {
           const labelId = `${titleId}-label-${row.key}`;
           const urlId = `${titleId}-url-${row.key}`;
@@ -162,17 +185,40 @@ export function LinkFields({
           return (
             <li
               key={row.key}
+              {...drag.rowProps(index)}
               className={cn(
-                "flex flex-col gap-3 rounded-lg border bg-card p-3",
+                "relative flex flex-col gap-3 rounded-lg border bg-card p-3 transition-opacity duration-quick",
                 row.featured ? "border-foreground" : "border-border",
+                drag.dragging === index && "opacity-50",
               )}
             >
+              <DropLine
+                before={drag.dropBefore === index}
+                after={drag.dropBefore === draft.items.length && index === draft.items.length - 1}
+              />
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                <p className="text-xs font-medium text-muted-foreground">
+                <p className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                  {drag.enabled ? (
+                    <span
+                      {...drag.gripProps(index)}
+                      className="-ml-1 inline-flex size-7 cursor-grab items-center justify-center rounded-md hover:text-foreground active:cursor-grabbing"
+                      title="Drag to move"
+                      aria-hidden
+                    >
+                      <GripVertical className="size-4" />
+                    </span>
+                  ) : null}
                   {name}
                   {row.featured ? " · highlighted" : null}
                 </p>
                 <div className="flex items-center gap-0.5">
+                  <PositionPicker
+                    name={name}
+                    index={index}
+                    options={positionOptions(draft.items, index, describeRow)}
+                    onMove={(to) => moveTo(index, to)}
+                    focusToken={feedback.focusToken(row.key)}
+                  />
                   {row.type === "link" ? (
                     <RowButton
                       label={row.featured ? `Stop highlighting ${name}` : `Highlight ${name}`}
@@ -298,7 +344,10 @@ export function LinkFields({
           type="button"
           variant="outline"
           onClick={() =>
-            onChange((current) => ({ ...current, items: [...current.items, emptyTextRow("header")] }))
+            onChange((current) => ({
+              ...current,
+              items: [...current.items, emptyTextRow("header")],
+            }))
           }
           disabled={headers >= LIMITS.maxHeaders}
         >
@@ -320,7 +369,9 @@ export function LinkFields({
 
       <SocialFields
         socials={draft.socials}
-        onChange={(update) => onChange((current) => ({ ...current, socials: update(current.socials) }))}
+        onChange={(update) =>
+          onChange((current) => ({ ...current, socials: update(current.socials) }))
+        }
         max={LIMITS.maxSocials}
         position={draft.socialsAt}
         onPosition={(socialsAt) => onChange((current) => ({ ...current, socialsAt }))}
@@ -388,7 +439,10 @@ function CoverPicker({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-3">
-        <ImageInput onFile={(file) => void pick(file)} label={`Cover for ${row.label || "this link"}`}>
+        <ImageInput
+          onFile={(file) => void pick(file)}
+          label={`Cover for ${row.label || "this link"}`}
+        >
           {({ dragging }) => (
             <span
               className={cn(
@@ -419,9 +473,7 @@ function CoverPicker({
             {row.imageSource !== "auto" ? (
               <button
                 type="button"
-                onClick={() =>
-                  onChange({ image: NO_IMAGE, imageSource: "auto", previewFor: null })
-                }
+                onClick={() => onChange({ image: NO_IMAGE, imageSource: "auto", previewFor: null })}
                 className="inline-flex min-h-8 items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
               >
                 <RefreshCw className="size-3.5" aria-hidden />

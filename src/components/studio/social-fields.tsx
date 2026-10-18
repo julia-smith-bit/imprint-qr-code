@@ -1,8 +1,12 @@
-import { useId } from "react";
-import { Plus, X } from "lucide-react";
+import { useId, type HTMLAttributes, type ReactNode } from "react";
+import { GripVertical, Plus, X } from "lucide-react";
 import { SocialIcon } from "@/components/social-icon";
 import { Segmented } from "@/components/stats/segmented";
 import { emptySocialRow, type SocialRow } from "@/components/studio/drafts";
+import { DropLine, MoveAnnouncer, PositionPicker } from "@/components/studio/position-picker";
+import { useDragReorder, useMoveFeedback } from "@/components/studio/use-drag-reorder";
+import { moveItem, positionOptions, shortLabel } from "@/lib/reorder";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -49,13 +53,26 @@ export function SocialFields({
     onChange((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   }
 
+  // The icons show in this order on the page.
+  const feedback = useMoveFeedback();
+  function moveTo(from: number, to: number) {
+    const row = socials[from];
+    if (!row) return;
+    onChange((rows) => moveItem(rows, from, to));
+    feedback.moved(row.key, `the ${socialName(row.platform)} profile`, to);
+  }
+  const drag = useDragReorder(socials.length, moveTo);
+  const describe = (row: SocialRow) =>
+    `${socialName(row.platform)}${row.value.trim() ? `: ${shortLabel(row.value, 20)}` : ""}`;
+
   return (
     <fieldset className="flex flex-col gap-3" aria-labelledby={legendId}>
       <legend id={legendId} className="pb-1 text-sm font-medium text-foreground">
         Social profiles <span className="font-normal text-muted-foreground">(optional)</span>
       </legend>
+      <MoveAnnouncer message={feedback.message} />
       {socials.length > 0 ? (
-        <ul className="flex flex-col gap-3">
+        <ul className="flex flex-col gap-3" {...drag.listProps()}>
           {socials.map((row, index) => (
             <SocialRowFields
               key={row.key}
@@ -63,6 +80,37 @@ export function SocialFields({
               index={index}
               onUpdate={(patch) => update(row.key, patch)}
               onRemove={() => onChange((rows) => rows.filter((item) => item.key !== row.key))}
+              rowProps={drag.rowProps(index)}
+              dimmed={drag.dragging === index}
+              dropLine={
+                <DropLine
+                  before={drag.dropBefore === index}
+                  after={drag.dropBefore === socials.length && index === socials.length - 1}
+                />
+              }
+              grip={
+                drag.enabled ? (
+                  <span
+                    {...drag.gripProps(index)}
+                    className="-ml-1 inline-flex size-7 cursor-grab items-center justify-center rounded-md hover:text-foreground active:cursor-grabbing"
+                    title="Drag to move"
+                    aria-hidden
+                  >
+                    <GripVertical className="size-4" />
+                  </span>
+                ) : null
+              }
+              picker={
+                socials.length > 1 ? (
+                  <PositionPicker
+                    name={`Profile ${index + 1}`}
+                    index={index}
+                    options={positionOptions(socials, index, describe)}
+                    onMove={(to) => moveTo(index, to)}
+                    focusToken={feedback.focusToken(row.key)}
+                  />
+                ) : null
+              }
             />
           ))}
         </ul>
@@ -106,11 +154,22 @@ function SocialRowFields({
   index,
   onUpdate,
   onRemove,
+  rowProps,
+  dimmed,
+  dropLine,
+  grip,
+  picker,
 }: {
   row: SocialRow;
   index: number;
   onUpdate: (patch: Partial<SocialRow>) => void;
   onRemove: () => void;
+  /** Drag and drop on the card (desktop only). */
+  rowProps: HTMLAttributes<HTMLLIElement>;
+  dimmed: boolean;
+  dropLine: ReactNode;
+  grip: ReactNode;
+  picker: ReactNode;
 }) {
   const platformId = useId();
   const valueId = useId();
@@ -127,21 +186,32 @@ function SocialRowFields({
         : `${name} address`;
 
   return (
-    <li className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
+    <li
+      {...rowProps}
+      className={cn(
+        "relative flex flex-col gap-2 rounded-lg border border-border bg-card p-3 transition-opacity duration-quick",
+        dimmed && "opacity-50",
+      )}
+    >
+      {dropLine}
       <div className="flex items-center justify-between gap-3">
         <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+          {grip}
           <SocialIcon platform={row.platform} className="size-3.5" />
           Profile {index + 1}
         </p>
-        <button
-          type="button"
-          onClick={onRemove}
-          className="pressable inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
-          aria-label={`Remove ${name} profile`}
-        >
-          <X className="size-4" aria-hidden />
-          Remove
-        </button>
+        <div className="flex items-center gap-0.5">
+          {picker}
+          <button
+            type="button"
+            onClick={onRemove}
+            className="pressable inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
+            aria-label={`Remove ${name} profile`}
+          >
+            <X className="size-4" aria-hidden />
+            Remove
+          </button>
+        </div>
       </div>
       <div className="grid gap-2 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
         <div className="flex flex-col gap-2">

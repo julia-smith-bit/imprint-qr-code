@@ -15,11 +15,16 @@ import {
   FONT_PAIR_IDS,
   PRESETS,
   PRESET_LIST,
+  SCRIM_HIDES_PHOTO,
   paletteFromPixels,
   resolveTheme,
   sanitizeTheme,
   type Backdrop,
+  type BannerDisplay,
+  type BannerFade,
   type BannerFocus,
+  type BannerHeight,
+  type BannerTint,
   type CardStyle,
   type Corners,
   type HeaderAlign,
@@ -65,6 +70,39 @@ const FOCUS_OPTIONS: readonly { value: BannerFocus; label: string }[] = [
   { value: "top", label: "Top" },
   { value: "center", label: "Center" },
   { value: "bottom", label: "Bottom" },
+];
+
+const DISPLAY_OPTIONS: readonly { value: BannerDisplay; label: string }[] = [
+  { value: "banner", label: "Banner" },
+  { value: "page", label: "Whole page" },
+  { value: "framed", label: "Framed" },
+];
+
+const DISPLAY_HINTS: Record<BannerDisplay, string> = {
+  banner: "Optional. Full width across the top, fading into the page below.",
+  page: "Optional. Fills the page behind everything, under a tint that keeps text readable.",
+  framed: "Optional. A rounded photo above the title, inside the page column.",
+};
+
+const HEIGHT_OPTIONS: readonly { value: BannerHeight; label: string }[] = [
+  { value: "short", label: "Short" },
+  { value: "medium", label: "Medium" },
+  { value: "tall", label: "Tall" },
+];
+
+const FADE_OPTIONS: readonly { value: BannerFade; label: string }[] = [
+  { value: "soft", label: "Soft" },
+  { value: "crisp", label: "Crisp" },
+];
+
+const TINT_OPTIONS: readonly { value: BannerTint; label: string }[] = [
+  { value: "light", label: "Light" },
+  { value: "strong", label: "Strong" },
+];
+
+const BLUR_OPTIONS: readonly { value: "off" | "soft"; label: string }[] = [
+  { value: "off", label: "Off" },
+  { value: "soft", label: "Soft" },
 ];
 
 const BACKDROP_LABELS: Record<Backdrop, string> = {
@@ -532,18 +570,35 @@ function BannerSection({
   onStyle: (update: (style: StyleDraft) => StyleDraft) => void;
 }) {
   const preview = imagePreview(style.banner.image);
+  const banner = style.banner;
   const { error, pick } = useImagePicker(BANNER_UPLOAD, (upload) =>
     onStyle((current) => ({
       ...current,
       banner: { ...current.banner, image: { id: null, upload } },
     })),
   );
+  function set(patch: Partial<StyleDraft["banner"]>) {
+    onStyle((current) => ({ ...current, banner: { ...current.banner, ...patch } }));
+  }
+  // Behind the whole page, a mid-tone page color needs a near-solid tint.
+  const scrim = useMemo(
+    () =>
+      banner.display === "page"
+        ? (resolveTheme({
+            ...style.theme,
+            banner: {
+              imageId: "previewphoto00000000",
+              focus: "center",
+              display: "page",
+              tint: banner.tint,
+            },
+          }).photo?.scrim ?? 0)
+        : 0,
+    [banner.display, banner.tint, style.theme],
+  );
   return (
-    <Section
-      title="Banner photo"
-      hint="Optional. A wide photo across the top; the title sits below it."
-    >
-      <ImageInput onFile={(file) => void pick(file)} label="Banner photo" className="block">
+    <Section title="Page photo" hint={DISPLAY_HINTS[banner.display]}>
+      <ImageInput onFile={(file) => void pick(file)} label="Page photo" className="block">
         {({ dragging }) => (
           <span
             className={cn(
@@ -565,7 +620,7 @@ function BannerSection({
                 </span>
                 <span className="text-sm text-muted-foreground">
                   Drop a photo, or click to upload
-                  <span className="mt-0.5 block text-xs">Wide photos work best (3:1)</span>
+                  <span className="mt-0.5 block text-xs">Wide photos work best</span>
                 </span>
               </span>
             )}
@@ -573,24 +628,94 @@ function BannerSection({
         )}
       </ImageInput>
       {preview ? (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Segmented
-            label="Banner position"
-            value={style.banner.focus}
-            options={FOCUS_OPTIONS}
-            onChange={(focus) =>
-              onStyle((current) => ({ ...current, banner: { ...current.banner, focus } }))
-            }
-          />
+        <>
+          <div className="flex flex-col gap-1.5">
+            <p className="text-xs text-muted-foreground">Show it</p>
+            <Segmented
+              label="Show the photo"
+              value={banner.display}
+              options={DISPLAY_OPTIONS}
+              onChange={(display) => set({ display })}
+              className="w-full"
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {banner.display !== "page" ? (
+              <div className="flex flex-col gap-1.5">
+                <p className="text-xs text-muted-foreground">Position</p>
+                <Segmented
+                  label="Photo position"
+                  value={banner.focus}
+                  options={FOCUS_OPTIONS}
+                  onChange={(focus) => set({ focus })}
+                  className="w-full"
+                />
+              </div>
+            ) : null}
+            {banner.display === "banner" ? (
+              <>
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-xs text-muted-foreground">Height</p>
+                  <Segmented
+                    label="Banner height"
+                    value={banner.height}
+                    options={HEIGHT_OPTIONS}
+                    onChange={(height) => set({ height })}
+                    className="w-full"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-xs text-muted-foreground">Fade into the page</p>
+                  <Segmented
+                    label="Banner fade"
+                    value={banner.fade}
+                    options={FADE_OPTIONS}
+                    onChange={(fade) => set({ fade })}
+                    className="w-full"
+                  />
+                </div>
+              </>
+            ) : null}
+            {banner.display === "page" ? (
+              <>
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-xs text-muted-foreground">Tint</p>
+                  <Segmented
+                    label="Photo tint"
+                    value={banner.tint}
+                    options={TINT_OPTIONS}
+                    onChange={(tint) => set({ tint })}
+                    className="w-full"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-xs text-muted-foreground">Blur</p>
+                  <Segmented
+                    label="Photo blur"
+                    value={banner.blur ? "soft" : "off"}
+                    options={BLUR_OPTIONS}
+                    onChange={(blur) => set({ blur: blur === "soft" })}
+                    className="w-full"
+                  />
+                </div>
+              </>
+            ) : null}
+          </div>
+          {banner.display === "page" && scrim >= SCRIM_HIDES_PHOTO ? (
+            <p className="text-xs text-muted-foreground" role="status">
+              With this page color the photo is mostly covered, so text stays readable. A lighter or
+              darker background color shows more of it.
+            </p>
+          ) : null}
           <button
             type="button"
             onClick={() => onStyle((current) => ({ ...current, banner: NO_BANNER }))}
-            className="pressable inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
+            className="pressable inline-flex h-9 items-center gap-1 self-start rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
           >
             <X className="size-4" aria-hidden />
-            Remove
+            Remove photo
           </button>
-        </div>
+        </>
       ) : null}
       {error ? (
         <p className="text-sm text-destructive" role="alert">

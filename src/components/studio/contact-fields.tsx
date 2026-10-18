@@ -1,5 +1,9 @@
 import { useId } from "react";
-import { Plus, X } from "lucide-react";
+import { GripVertical, Plus, X } from "lucide-react";
+import { DropLine, MoveAnnouncer, PositionPicker } from "@/components/studio/position-picker";
+import { useDragReorder, useMoveFeedback } from "@/components/studio/use-drag-reorder";
+import { moveItem, positionOptions, shortLabel } from "@/lib/reorder";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -370,63 +374,112 @@ function ExtraLinks({
   function update(key: string, patch: Partial<ContactLinkRow>) {
     onChange((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   }
+  const feedback = useMoveFeedback();
+  function moveTo(from: number, to: number) {
+    const row = rows[from];
+    if (!row) return;
+    onChange((current) => moveItem(current, from, to));
+    feedback.moved(
+      row.key,
+      row.label.trim() ? `“${shortLabel(row.label)}”` : `extra link ${from + 1}`,
+      to,
+    );
+  }
+  const drag = useDragReorder(rows.length, moveTo);
+  const describe = (row: ContactLinkRow) => shortLabel(row.label) || "(no label yet)";
   return (
     <fieldset className="flex flex-col gap-3" aria-labelledby={legendId}>
       <legend id={legendId} className="pb-1 text-sm font-medium text-foreground">
         Extra links <span className="font-normal text-muted-foreground">(optional)</span>
       </legend>
-      {rows.map((row, index) => {
-        const labelId = `${legendId}-label-${row.key}`;
-        const urlId = `${legendId}-url-${row.key}`;
-        return (
-          <div
-            key={row.key}
-            className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-xs font-medium text-muted-foreground">Extra link {index + 1}</p>
-              <button
-                type="button"
-                onClick={() =>
-                  onChange((current) => current.filter((item) => item.key !== row.key))
-                }
-                className="pressable inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
-                aria-label={`Remove extra link ${index + 1}`}
+      <MoveAnnouncer message={feedback.message} />
+      {rows.length > 0 ? (
+        <div className="flex flex-col gap-3" {...drag.listProps()}>
+          {rows.map((row, index) => {
+            const labelId = `${legendId}-label-${row.key}`;
+            const urlId = `${legendId}-url-${row.key}`;
+            return (
+              <div
+                key={row.key}
+                {...drag.rowProps(index)}
+                className={cn(
+                  "relative flex flex-col gap-2 rounded-lg border border-border bg-card p-3 transition-opacity duration-quick",
+                  drag.dragging === index && "opacity-50",
+                )}
               >
-                <X className="size-4" aria-hidden />
-                Remove
-              </button>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <div className="flex flex-col gap-2">
-                <Label htmlFor={labelId}>Label</Label>
-                <Input
-                  id={labelId}
-                  value={row.label}
-                  maxLength={LABEL_MAX}
-                  onChange={(event) => update(row.key, { label: event.target.value })}
-                  placeholder={row.hint?.label ?? "Book a call"}
-                  autoComplete="off"
+                <DropLine
+                  before={drag.dropBefore === index}
+                  after={drag.dropBefore === rows.length && index === rows.length - 1}
                 />
+                <div className="flex items-center justify-between gap-3">
+                  <p className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                    {drag.enabled ? (
+                      <span
+                        {...drag.gripProps(index)}
+                        className="-ml-1 inline-flex size-7 cursor-grab items-center justify-center rounded-md hover:text-foreground active:cursor-grabbing"
+                        title="Drag to move"
+                        aria-hidden
+                      >
+                        <GripVertical className="size-4" />
+                      </span>
+                    ) : null}
+                    Extra link {index + 1}
+                  </p>
+                  <div className="flex items-center gap-0.5">
+                    {rows.length > 1 ? (
+                      <PositionPicker
+                        name={`Extra link ${index + 1}`}
+                        index={index}
+                        options={positionOptions(rows, index, describe)}
+                        onMove={(to) => moveTo(index, to)}
+                        focusToken={feedback.focusToken(row.key)}
+                      />
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChange((current) => current.filter((item) => item.key !== row.key))
+                      }
+                      className="pressable inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
+                      aria-label={`Remove extra link ${index + 1}`}
+                    >
+                      <X className="size-4" aria-hidden />
+                      Remove
+                    </button>
+                  </div>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor={labelId}>Label</Label>
+                    <Input
+                      id={labelId}
+                      value={row.label}
+                      maxLength={LABEL_MAX}
+                      onChange={(event) => update(row.key, { label: event.target.value })}
+                      placeholder={row.hint?.label ?? "Book a call"}
+                      autoComplete="off"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor={urlId}>Address</Label>
+                    <Input
+                      id={urlId}
+                      value={row.url}
+                      maxLength={URL_MAX}
+                      onChange={(event) => update(row.key, { url: event.target.value })}
+                      placeholder={row.hint?.url ?? "example.com/book"}
+                      inputMode="url"
+                      autoComplete="off"
+                      spellCheck={false}
+                      autoCapitalize="off"
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor={urlId}>Address</Label>
-                <Input
-                  id={urlId}
-                  value={row.url}
-                  maxLength={URL_MAX}
-                  onChange={(event) => update(row.key, { url: event.target.value })}
-                  placeholder={row.hint?.url ?? "example.com/book"}
-                  inputMode="url"
-                  autoComplete="off"
-                  spellCheck={false}
-                  autoCapitalize="off"
-                />
-              </div>
-            </div>
-          </div>
-        );
-      })}
+            );
+          })}
+        </div>
+      ) : null}
       <Button
         type="button"
         variant="outline"

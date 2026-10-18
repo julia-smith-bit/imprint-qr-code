@@ -24,7 +24,12 @@ import type { ContactTemplate, Hint, LinkHubTemplate } from "@/lib/templates";
 import {
   DEFAULT_THEME,
   sanitizeTheme,
+  type BannerDisplay,
+  type BannerFade,
   type BannerFocus,
+  type BannerHeight,
+  type BannerSettings,
+  type BannerTint,
   type ThemeSettings,
 } from "@/lib/theme";
 
@@ -37,10 +42,39 @@ export function imagePreview(ref: ImageRef): string | null {
   return ref.upload ?? (ref.id ? imageSrc(ref.id) : null);
 }
 
-/** The page's banner photo; its stored id travels in the theme on save. */
-export type BannerDraft = { image: ImageRef; focus: BannerFocus };
+/** The page photo and how it shows; its stored id travels in the theme on save. */
+export type BannerDraft = {
+  image: ImageRef;
+  focus: BannerFocus;
+  display: BannerDisplay;
+  height: BannerHeight;
+  fade: BannerFade;
+  tint: BannerTint;
+  blur: boolean;
+};
 
-export const NO_BANNER: BannerDraft = { image: NO_IMAGE, focus: "center" };
+/** No photo, with the default settings ready for when one is added. */
+export const NO_BANNER: BannerDraft = {
+  image: NO_IMAGE,
+  focus: "center",
+  display: "banner",
+  height: "medium",
+  fade: "soft",
+  tint: "light",
+  blur: false,
+};
+
+/** The photo's display settings, as the theme stores them (defaults dropped there). */
+function bannerStyle(banner: BannerDraft): Omit<BannerSettings, "imageId"> {
+  return {
+    focus: banner.focus,
+    display: banner.display,
+    height: banner.height,
+    fade: banner.fade,
+    tint: banner.tint,
+    blur: banner.blur,
+  };
+}
 
 /** Style settings every page draft carries (the theme minus its banner). */
 export type StyleDraft = { theme: ThemeSettings; banner: BannerDraft };
@@ -235,9 +269,15 @@ export function isBlankLinksDraft(draft: LinksDraft): boolean {
 
 export function isBlankContactDraft(draft: ContactDraft): boolean {
   return (
-    [draft.name, draft.org, draft.pronouns, draft.jobTitle, draft.website, draft.address, draft.note].every(
-      (value) => !value.trim(),
-    ) &&
+    [
+      draft.name,
+      draft.org,
+      draft.pronouns,
+      draft.jobTitle,
+      draft.website,
+      draft.address,
+      draft.note,
+    ].every((value) => !value.trim()) &&
     !draft.logo.id &&
     !draft.logo.upload &&
     !draft.photo.id &&
@@ -264,7 +304,11 @@ function contactInput(draft: ContactDraft): ContactInput {
     phones: draft.phones.map(({ label, value }) => ({ label, value })),
     emails: draft.emails.map(({ label, value }) => ({ label, value })),
     links: draft.links.map((row) => ({ id: row.key, label: row.label, url: row.url })),
-    socials: draft.socials.map((row) => ({ id: row.key, platform: row.platform, value: row.value })),
+    socials: draft.socials.map((row) => ({
+      id: row.key,
+      platform: row.platform,
+      value: row.value,
+    })),
     photoImageId: draft.photo.upload ? null : draft.photo.id,
   };
 }
@@ -293,7 +337,11 @@ function linksInput(draft: LinksDraft) {
           }
         : { type: row.type, id: row.key, text: row.text },
     ),
-    socials: draft.socials.map((row) => ({ id: row.key, platform: row.platform, value: row.value })),
+    socials: draft.socials.map((row) => ({
+      id: row.key,
+      platform: row.platform,
+      value: row.value,
+    })),
     socialsAt: draft.socialsAt,
   };
 }
@@ -320,14 +368,14 @@ function logoFields(logo: ImageRef): Pick<SaveCreationInput, "logoImageId" | "lo
 function styleFields({
   theme,
   banner,
-}: StyleDraft): Pick<SaveCreationInput, "theme" | "bannerUpload" | "bannerFocus"> {
+}: StyleDraft): Pick<SaveCreationInput, "theme" | "bannerUpload" | "bannerStyle"> {
   const { banner: _stored, ...rest } = theme;
   if (banner.image.upload) {
-    return { theme: rest, bannerUpload: banner.image.upload, bannerFocus: banner.focus };
+    return { theme: rest, bannerUpload: banner.image.upload, bannerStyle: bannerStyle(banner) };
   }
   return {
     theme: banner.image.id
-      ? { ...rest, banner: { imageId: banner.image.id, focus: banner.focus } }
+      ? { ...rest, banner: { imageId: banner.image.id, ...bannerStyle(banner) } }
       : rest,
   };
 }
@@ -423,7 +471,11 @@ export function mergeLinksResult(
 }
 
 /** A sent banner upload becomes its stored id (focus stays the creator's). */
-function settleBanner(current: BannerDraft, sent: BannerDraft, savedId: string | null): BannerDraft {
+function settleBanner(
+  current: BannerDraft,
+  sent: BannerDraft,
+  savedId: string | null,
+): BannerDraft {
   const image = settleLogo(current.image, sent.image, savedId);
   return image === current.image ? current : { ...current, image };
 }
@@ -445,30 +497,39 @@ function styleFromCreation(creation: EditableCreation): StyleDraft {
   const { banner, ...theme } = creation.theme;
   return {
     theme,
-    banner: banner ? { image: { id: banner.imageId, upload: null }, focus: banner.focus } : NO_BANNER,
+    banner: banner
+      ? {
+          image: { id: banner.imageId, upload: null },
+          focus: banner.focus,
+          display: banner.display ?? "banner",
+          height: banner.height ?? "medium",
+          fade: banner.fade ?? "soft",
+          tint: banner.tint ?? "light",
+          blur: banner.blur === true,
+        }
+      : NO_BANNER,
   };
 }
 
-export function draftsFromCreation(creation: EditableCreation):
-  | { kind: "links"; draft: LinksDraft }
-  | { kind: "contact"; draft: ContactDraft } {
+export function draftsFromCreation(
+  creation: EditableCreation,
+): { kind: "links"; draft: LinksDraft } | { kind: "contact"; draft: ContactDraft } {
   const logo: ImageRef = { id: creation.logoImageId, upload: null };
   const style = styleFromCreation(creation);
   if (creation.kind === "links") {
     // Rows keep the items' stored ids, so analytics follows them across edits.
-    const rows = creation.data.items.map(
-      (item): ItemRow =>
-        item.type === "link"
-          ? {
-              ...emptyLinkRow(item.id),
-              label: item.label,
-              url: item.url,
-              image: { id: item.imageId, upload: null },
-              imageSource: item.imageSource,
-              previewFor: item.previewFor,
-              featured: item.featured,
-            }
-          : { ...emptyLinkRow(item.id), type: item.type, text: item.text },
+    const rows = creation.data.items.map((item): ItemRow =>
+      item.type === "link"
+        ? {
+            ...emptyLinkRow(item.id),
+            label: item.label,
+            url: item.url,
+            image: { id: item.imageId, upload: null },
+            imageSource: item.imageSource,
+            previewFor: item.previewFor,
+            featured: item.featured,
+          }
+        : { ...emptyLinkRow(item.id), type: item.type, text: item.text },
     );
     return {
       kind: "links",

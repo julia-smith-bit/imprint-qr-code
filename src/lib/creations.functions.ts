@@ -29,7 +29,9 @@ import {
   parseTheme,
   sanitizeTheme,
   serializeTheme,
+  sanitizeBanner,
   type BannerFocus,
+  type BannerSettings,
   type ThemeSettings,
 } from "@/lib/theme";
 import { normalizeUsername } from "@/lib/username";
@@ -137,6 +139,9 @@ export type SaveCreationInput = {
   theme?: ThemeSettings;
   /** A new banner photo as a data URL (its stored id then goes in the theme). */
   bannerUpload?: string;
+  /** How the new photo shows (position, display, height…), checked like the theme. */
+  bannerStyle?: Omit<BannerSettings, "imageId">;
+  /** Older studios sent only the position. */
   bannerFocus?: BannerFocus;
 };
 
@@ -296,7 +301,12 @@ export const saveCreation = createServerFn({ method: "POST" })
     if (theme) {
       if (bannerUpload && entitlementsFor(libraryId).banner) {
         bannerImageId = await insertImage(sql, libraryId, id, bannerUpload);
-        theme.banner = { imageId: bannerImageId, focus: data.bannerFocus ?? "center" };
+        // Every setting is re-checked (sanitizeBanner); unknown values fall back to defaults.
+        theme.banner = sanitizeBanner({
+          focus: data.bannerFocus,
+          ...(data.bannerStyle && typeof data.bannerStyle === "object" ? data.bannerStyle : {}),
+          imageId: bannerImageId,
+        });
       } else if (theme.banner && existing.has(theme.banner.imageId)) {
         bannerImageId = theme.banner.imageId;
       } else {

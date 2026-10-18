@@ -9,6 +9,7 @@ import {
   mix,
   oklabToHex,
   oklchToHex,
+  overlay,
   pickReadable,
   rgba,
   rgbToHex,
@@ -83,6 +84,31 @@ export type HeaderMedia = (typeof HEADER_MEDIA)[number];
 export const BANNER_FOCUS = ["top", "center", "bottom"] as const;
 export type BannerFocus = (typeof BANNER_FOCUS)[number];
 
+/**
+ * How the page photo shows: `banner`, full width at the top, fading into the
+ * page; `page`, behind the whole page under a tint of the page's color;
+ * `framed`, the original rounded card inside the column.
+ */
+export const BANNER_DISPLAYS = ["banner", "page", "framed"] as const;
+export type BannerDisplay = (typeof BANNER_DISPLAYS)[number];
+export const BANNER_HEIGHTS = ["short", "medium", "tall"] as const;
+export type BannerHeight = (typeof BANNER_HEIGHTS)[number];
+export const BANNER_FADES = ["soft", "crisp"] as const;
+export type BannerFade = (typeof BANNER_FADES)[number];
+export const BANNER_TINTS = ["light", "strong"] as const;
+export type BannerTint = (typeof BANNER_TINTS)[number];
+
+/** The page photo. Settings left out are the defaults (banner, medium, soft, light, sharp). */
+export type BannerSettings = {
+  imageId: string;
+  focus: BannerFocus;
+  display?: BannerDisplay;
+  height?: BannerHeight;
+  fade?: BannerFade;
+  tint?: BannerTint;
+  blur?: boolean;
+};
+
 /** The four colors a creator chooses; everything else is derived. */
 export type Palette = { background: Hex; ink: Hex; surface: Hex; accent: Hex };
 export const PALETTE_KEYS = ["background", "ink", "surface", "accent"] as const;
@@ -97,7 +123,7 @@ export type ThemeSettings = {
   backdrop?: Backdrop;
   align?: HeaderAlign;
   media?: HeaderMedia;
-  banner?: { imageId: string; focus: BannerFocus };
+  banner?: BannerSettings;
   hideBranding?: boolean;
 };
 
@@ -466,15 +492,31 @@ export function sanitizeTheme(input: unknown): ThemeSettings {
   const media = oneOf(HEADER_MEDIA, raw.media);
   if (media && media !== base.media) theme.media = media;
 
-  const banner = raw.banner as { imageId?: unknown; focus?: unknown } | null | undefined;
-  if (banner && typeof banner === "object" && isImageId(banner.imageId)) {
-    theme.banner = {
-      imageId: banner.imageId,
-      focus: oneOf(BANNER_FOCUS, banner.focus) ?? "center",
-    };
-  }
+  const banner = sanitizeBanner(raw.banner);
+  if (banner) theme.banner = banner;
   if (raw.hideBranding === true) theme.hideBranding = true;
   return theme;
+}
+
+/** The page photo's settings: allowed words only, defaults left out. */
+export function sanitizeBanner(value: unknown): BannerSettings | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Record<string, unknown>;
+  if (!isImageId(raw.imageId)) return undefined;
+  const banner: BannerSettings = {
+    imageId: raw.imageId,
+    focus: oneOf(BANNER_FOCUS, raw.focus) ?? "center",
+  };
+  const display = oneOf(BANNER_DISPLAYS, raw.display);
+  if (display && display !== "banner") banner.display = display;
+  const height = oneOf(BANNER_HEIGHTS, raw.height);
+  if (height && height !== "medium") banner.height = height;
+  const fade = oneOf(BANNER_FADES, raw.fade);
+  if (fade && fade !== "soft") banner.fade = fade;
+  const tint = oneOf(BANNER_TINTS, raw.tint);
+  if (tint && tint !== "light") banner.tint = tint;
+  if (raw.blur === true) banner.blur = true;
+  return banner;
 }
 
 /** A stored `creations.theme` value (JSON text) back into a theme. */
@@ -500,6 +542,11 @@ export function applyEntitlements(theme: ThemeSettings, entitlements: Entitlemen
   if (!entitlements.customColors) delete result.palette;
   if (!entitlements.allFonts) delete result.font;
   if (!entitlements.banner) delete result.banner;
+  // A photo behind the whole page falls back to the banner, never a broken page.
+  if (result.banner?.display === "page" && !entitlements.pagePhoto) {
+    const { display: _page, tint: _tint, blur: _blur, ...rest } = result.banner;
+    result.banner = rest;
+  }
   if (!entitlements.hideBranding) delete result.hideBranding;
   return result;
 }
@@ -698,7 +745,9 @@ export type ResolvedTheme = {
   backdrop: Backdrop;
   align: HeaderAlign;
   media: HeaderMedia;
-  banner: { imageId: string; focus: BannerFocus } | null;
+  banner: BannerSettings | null;
+  /** The page photo as drawn, with every default filled in (null without one). */
+  photo: ResolvedPhoto | null;
   /** Show "Powered by Imprint". */
   branding: boolean;
   /** Seed colors moved to keep the page readable. */
@@ -710,6 +759,68 @@ export type ResolvedTheme = {
   /** CSS custom properties for the page's wrapper (see ThemeScope). */
   vars: Record<string, string>;
 };
+
+export type ResolvedPhoto = {
+  imageId: string;
+  display: BannerDisplay;
+  focus: BannerFocus;
+  height: BannerHeight;
+  fade: BannerFade;
+  blur: boolean;
+  /** Whole page: how strongly the page's color covers the photo (0–1). */
+  scrim: number;
+};
+
+/**
+ * The lightest tint tried over a whole-page photo, and the strongest. A fully
+ * opaque tint (the page's own color) always passes; it is only reached with
+ * mid-tone page colors, where the studio suggests a lighter or darker one.
+ */
+const SCRIM_MIN = 0.4;
+const SCRIM_MAX = 1;
+/** Above this the photo is mostly hidden (the studio says so). */
+export const SCRIM_HIDES_PHOTO = 0.9;
+/** Banner heights: a share of the viewport, with floors and caps (--page-vh is 1%). */
+const PHOTO_HEIGHTS: Record<BannerHeight, string> = {
+  short: "clamp(180px, calc(var(--page-vh, 1svh) * 30), 320px)",
+  medium: "clamp(220px, calc(var(--page-vh, 1svh) * 40), 420px)",
+  tall: "clamp(280px, calc(var(--page-vh, 1svh) * 52), 560px)",
+};
+
+/** Text over a whole-page photo aims this high on the page color. */
+const PHOTO_TEXT_CONTRAST = 12;
+/** "Strong" tint: this much more than the minimum that keeps text readable. */
+const SCRIM_STRONG = 0.15;
+
+/**
+ * The tint over a whole-page photo. The photo could be anything, so the
+ * check is against its two extremes, pure black and pure white: the tint is
+ * the smallest that keeps text and secondary text at 4.5:1 over both.
+ * Returns the tint and the two colors text may then sit on.
+ */
+function photoScrim(colors: ThemeColors, tint: BannerTint): { scrim: number; grounds: Hex[] } {
+  const over = (alpha: number) => [
+    overlay("#000000", colors.background, alpha),
+    overlay("#FFFFFF", colors.background, alpha),
+  ];
+  let scrim = SCRIM_MAX;
+  for (let step = 0; SCRIM_MIN + step * 0.01 <= SCRIM_MAX + 1e-9; step += 1) {
+    const alpha = SCRIM_MIN + step * 0.01;
+    const grounds = over(alpha);
+    // The accent only appears filled, under its own readable label, so the
+    // photo check is about text.
+    if (
+      minContrast(colors.foreground, grounds) >= TEXT_CONTRAST &&
+      minContrast(colors.mutedForeground, grounds) >= TEXT_CONTRAST
+    ) {
+      scrim = alpha;
+      break;
+    }
+  }
+  if (tint === "strong") scrim = Math.min(SCRIM_MAX, scrim + SCRIM_STRONG);
+  scrim = Math.round(scrim * 100) / 100;
+  return { scrim, grounds: over(scrim) };
+}
 
 /** QR scanners want dark modules on a light ground with clear contrast. */
 const QR_CONTRAST = 4;
@@ -768,6 +879,42 @@ export function resolveTheme(
     }
   }
 
+  // The page photo. Behind the whole page, text sits on the photo under a
+  // tint of the page's color; the pattern is hidden beneath the photo.
+  let photo: ResolvedPhoto | null = null;
+  if (settings.banner) {
+    const banner = settings.banner;
+    const display = banner.display ?? "banner";
+    photo = {
+      imageId: banner.imageId,
+      display,
+      focus: banner.focus,
+      height: banner.height ?? "medium",
+      fade: banner.fade ?? "soft",
+      blur: display === "page" && banner.blur === true,
+      scrim: 0,
+    };
+    if (display === "page") {
+      // Over a photo, text needs headroom: its strongest shades (same hue),
+      // so the tint can stay light enough for the photo to show.
+      // Secondary text takes the same strong color (it still differs by size
+      // and weight): a paler shade would need a much heavier tint.
+      const solid = [colors.background, colors.card];
+      colors.foreground = ensureContrast(colors.foreground, solid, PHOTO_TEXT_CONTRAST).color;
+      colors.cardForeground = colors.foreground;
+      colors.mutedForeground = colors.foreground;
+      const tinted = photoScrim(colors, banner.tint ?? "light");
+      photo.scrim = tinted.scrim;
+      const onPhoto = [colors.background, colors.card, ...tinted.grounds];
+      // Only needed if even the strongest tint falls short (derived tokens never do).
+      colors.foreground = ensureContrast(colors.foreground, onPhoto, TEXT_CONTRAST).color;
+      colors.cardForeground = colors.foreground;
+      colors.mutedForeground = ensureContrast(colors.mutedForeground, onPhoto, TEXT_CONTRAST).color;
+      grounds = [colors.background, colors.card, ...tinted.grounds];
+      pattern = { image: "none", size: "auto", mark: null };
+    }
+  }
+
   const dark = isDark(colors.background);
   const shadow = shadows(cards, colors.foreground, dark);
   const transparentCards = cards === "outline" || cards === "plain";
@@ -803,6 +950,11 @@ export function resolveTheme(
     "--page-backdrop": pattern.image,
     "--page-backdrop-size": pattern.size,
   };
+  if (photo?.display === "page") vars["--page-photo-scrim"] = String(photo.scrim);
+  if (photo?.display === "banner") {
+    vars["--page-photo-height"] = PHOTO_HEIGHTS[photo.height];
+    vars["--page-photo-fade"] = photo.fade === "crisp" ? "72%" : "40%";
+  }
 
   return {
     settings,
@@ -817,6 +969,7 @@ export function resolveTheme(
     align: settings.align ?? base.align,
     media: settings.media ?? base.media,
     banner: settings.banner ?? null,
+    photo,
     branding: !settings.hideBranding,
     adjusted: derived.adjusted,
     grounds,

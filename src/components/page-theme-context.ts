@@ -8,9 +8,14 @@ import {
   type ThemeSettings,
 } from "@/lib/theme";
 
-/** The banner photo of a stored page, as PageHeading shows it. */
+/**
+ * A framed photo of a stored page, as PageHeading shows it (a banner or
+ * whole-page photo is drawn by the page shell instead).
+ */
 export function pageBanner(theme: ResolvedTheme): { src: string; focus: BannerFocus } | null {
-  return theme.banner ? { src: imageSrc(theme.banner.imageId), focus: theme.banner.focus } : null;
+  return theme.photo?.display === "framed"
+    ? { src: imageSrc(theme.photo.imageId), focus: theme.photo.focus }
+    : null;
 }
 
 /** Paper, Imprint's own look: the theme of every page that hasn't chosen one. */

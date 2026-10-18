@@ -35,8 +35,8 @@ export const ITEM_ID_LENGTH = 8;
 /** Upload sizes: data-URL characters, enforced again on the server. */
 export const LOGO_UPLOAD = { max: 512, maxChars: 260_000 } as const;
 export const COVER_UPLOAD = { max: 640, maxChars: 320_000 } as const;
-/** A 3:1 photo across the top of a page (page themes). */
-export const BANNER_UPLOAD = { max: 1200, maxChars: 420_000 } as const;
+/** The page photo: full width on desktops, or behind the whole page (page themes). */
+export const BANNER_UPLOAD = { max: 1920, maxChars: 700_000 } as const;
 /** A contact's portrait: JPEG, so it can travel inside "Save contact". */
 export const PHOTO_UPLOAD = { max: 512, maxChars: 200_000, jpeg: true } as const;
 

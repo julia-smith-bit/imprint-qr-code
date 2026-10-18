@@ -17,15 +17,18 @@ export function ThemeScope({
   theme,
   document = false,
   className,
+  style: extra,
   children,
 }: {
   theme: ResolvedTheme;
   /** Also color the page behind it (overscroll, the mobile browser bar). */
   document?: boolean;
   className?: string;
+  /** Extra custom properties (the studio preview's viewport size). */
+  style?: Record<string, string>;
   children: ReactNode;
 }) {
-  const style = { ...theme.vars, colorScheme: theme.scheme } as CSSProperties;
+  const style = { ...theme.vars, ...extra, colorScheme: theme.scheme } as CSSProperties;
   return (
     <PageThemeContext.Provider value={theme}>
       {document ? (

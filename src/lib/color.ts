@@ -223,6 +223,20 @@ export function pickReadable(background: Hex, candidates: readonly Hex[], min: n
   )[0]!;
 }
 
+/**
+ * `top` laid over `bottom` at `alpha`, the way a browser paints a
+ * semi-transparent layer (per channel, in sRGB).
+ */
+export function overlay(bottom: Hex, top: Hex, alpha: number): Hex {
+  const b = hexToRgb(bottom);
+  const t = hexToRgb(top);
+  return rgbToHex({
+    r: t.r * alpha + b.r * (1 - alpha),
+    g: t.g * alpha + b.g * (1 - alpha),
+    b: t.b * alpha + b.b * (1 - alpha),
+  });
+}
+
 /** `rgba(r, g, b, alpha)` for shadows and hairlines. */
 export function rgba(hex: Hex, alpha: number): string {
   const { r, g, b } = hexToRgb(hex);

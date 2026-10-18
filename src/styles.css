@@ -56,12 +56,10 @@
   --radius: 0.625rem;
 
   --shadow-border:
-    0px 0px 0px 1px rgba(26, 24, 20, 0.08),
-    0px 1px 2px -1px rgba(26, 24, 20, 0.06),
+    0px 0px 0px 1px rgba(26, 24, 20, 0.08), 0px 1px 2px -1px rgba(26, 24, 20, 0.06),
     0px 2px 8px 0px rgba(26, 24, 20, 0.04);
   --shadow-border-hover:
-    0px 0px 0px 1px rgba(26, 24, 20, 0.12),
-    0px 2px 8px -1px rgba(26, 24, 20, 0.08),
+    0px 0px 0px 1px rgba(26, 24, 20, 0.12), 0px 2px 8px -1px rgba(26, 24, 20, 0.08),
     0px 8px 20px 0px rgba(26, 24, 20, 0.06);
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -237,6 +235,68 @@
 
 .page-theme .font-display {
   font-weight: var(--page-display-weight, 400);
+}
+
+/*
+ * The page photo (src/components/public-page.tsx, PagePhoto). Both layers sit
+ * behind the page's content (the page is isolated, so z-index -1 still paints
+ * above its background color).
+ *
+ * Banner: full width at the top, fading into the page through a mask, so it
+ * blends with any theme color or pattern. Height and fade come from the theme
+ * (--page-photo-height, --page-photo-fade); --page-vh is the viewport's 1%
+ * (the studio preview sets a phone's).
+ */
+.page-photo-banner {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: -1;
+  height: var(--page-photo-height);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 var(--page-photo-fade),
+    transparent 100%
+  );
+  mask-image: linear-gradient(to bottom, #000 0%, #000 var(--page-photo-fade), transparent 100%);
+}
+
+.page-photo-banner img,
+.page-photo-layer img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Whole page: the photo stays put while the page scrolls, under a tint of the
+   page's own color (its strength, --page-photo-scrim, keeps text readable). */
+.page-photo-layer {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+}
+
+.page-photo-layer[data-blur] img {
+  filter: blur(8px);
+  transform: scale(1.08);
+}
+
+.page-photo-layer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: var(--color-background);
+  opacity: var(--page-photo-scrim, 0.8);
+}
+
+/* The studio preview scrolls inside a box, where fixed doesn't hold. */
+.page-photo-layer[data-preview] {
+  position: sticky;
+  top: 0;
 }
 
 /* The Plain card style: no cards, a hairline under each row instead (a border,

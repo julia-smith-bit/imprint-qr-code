@@ -192,6 +192,125 @@ describe("sanitizeTheme", () => {
   });
 });
 
+describe("page photo", () => {
+  const IMAGE = "abcdefghij0123456789";
+
+  it("a photo behind the whole page keeps every preset readable over black and white photos", () => {
+    for (const preset of PRESET_LIST) {
+      for (const cards of CARD_STYLES) {
+        for (const tint of ["light", "strong"] as const) {
+          const theme = resolveTheme({
+            v: 1,
+            preset: preset.id,
+            cards,
+            banner: { imageId: IMAGE, focus: "center", display: "page", tint },
+          });
+          assert.equal(theme.photo?.display, "page");
+          assert.ok(theme.photo!.scrim >= 0.4 && theme.photo!.scrim <= 1);
+          // grounds now include the tinted photo at its two extremes.
+          assert.equal(theme.grounds.length, 4, preset.id);
+          assertReadable(theme, `${preset.id}/${cards}/${tint} photo`);
+        }
+      }
+    }
+  });
+
+  it("500 random palettes stay readable over a whole-page photo", () => {
+    let seed = 11;
+    const random = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const color = () => rgbToHex({ r: random() * 255, g: random() * 255, b: random() * 255 });
+    for (let i = 0; i < 500; i += 1) {
+      const theme = resolveTheme({
+        v: 1,
+        preset: "paper",
+        palette: { background: color(), ink: color(), surface: color(), accent: color() },
+        banner: {
+          imageId: IMAGE,
+          focus: "center",
+          display: "page",
+          tint: i % 2 ? "strong" : "light",
+        },
+      });
+      assertReadable(theme, `photo palette ${i}`);
+    }
+  });
+
+  it("a strong tint is stronger than a light one", () => {
+    const light = resolveTheme({
+      v: 1,
+      preset: "ink",
+      banner: { imageId: IMAGE, focus: "top", display: "page" },
+    });
+    const strong = resolveTheme({
+      v: 1,
+      preset: "ink",
+      banner: { imageId: IMAGE, focus: "top", display: "page", tint: "strong" },
+    });
+    assert.ok(strong.photo!.scrim > light.photo!.scrim);
+    assert.equal(light.vars["--page-photo-scrim"], String(light.photo!.scrim));
+  });
+
+  it("a banner leaves the page's colors and pattern alone", () => {
+    const plain = resolveTheme({ v: 1, preset: "riso" });
+    const withBanner = resolveTheme({
+      v: 1,
+      preset: "riso",
+      banner: { imageId: IMAGE, focus: "center" },
+    });
+    assert.equal(withBanner.photo?.display, "banner");
+    assert.deepEqual(withBanner.colors, plain.colors);
+    assert.equal(withBanner.vars["--page-backdrop"], plain.vars["--page-backdrop"]);
+    assert.equal(withBanner.vars["--page-photo-scrim"], undefined);
+  });
+
+  it("keeps only allowed photo settings and drops the defaults", () => {
+    const theme = sanitizeTheme({
+      preset: "paper",
+      banner: {
+        imageId: IMAGE,
+        focus: "top",
+        display: "banner",
+        height: "tall",
+        fade: "soft",
+        tint: "neon",
+        blur: "yes",
+        extra: "<script>",
+      },
+    });
+    assert.deepEqual(theme.banner, { imageId: IMAGE, focus: "top", height: "tall" });
+    // Banners saved before display settings existed read as the full-width banner.
+    assert.equal(
+      resolveTheme({ v: 1, preset: "paper", banner: { imageId: IMAGE, focus: "center" } }).photo
+        ?.display,
+      "banner",
+    );
+    assert.equal(
+      resolveTheme({
+        v: 1,
+        preset: "paper",
+        banner: { imageId: IMAGE, focus: "center", display: "framed", blur: true },
+      }).photo?.blur,
+      false,
+    );
+  });
+
+  it("without the plan, a whole-page photo shows as the banner", () => {
+    const theme = resolveTheme(
+      {
+        v: 1,
+        preset: "paper",
+        banner: { imageId: IMAGE, focus: "center", display: "page", tint: "strong" },
+      },
+      { ...FREE_ENTITLEMENTS, pagePhoto: false },
+    );
+    assert.equal(theme.photo?.display, "banner");
+    assert.equal(theme.photo?.scrim, 0);
+  });
+});
+
 describe("paletteFromPixels", () => {
   const fill = (rgb: [number, number, number], count: number) =>
     Array.from({ length: count }, () => rgb);

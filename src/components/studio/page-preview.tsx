@@ -6,6 +6,8 @@ import { useResolvedTheme } from "@/components/page-theme-context";
 import {
   ContactPageBody,
   LinkHubContent,
+  PagePhoto,
+  PhotoSpacer,
   LogoCard,
   MonogramCard,
   PageHeading,
@@ -17,6 +19,10 @@ import { contactPreview, linksPreview } from "@/lib/page-preview";
 
 /** The public page column (`max-w-md`); the preview renders at this width and scales to fit. */
 const PAGE_WIDTH = 448;
+/** Banner heights in the preview follow a phone's screen (1% of 844px). */
+const PHONE_VIEWPORT = { "--page-vh": "8.44px" };
+/** Stands in for a page photo that may not be stored yet (only its settings matter here). */
+const PREVIEW_IMAGE_ID = "previewphoto00000000";
 
 function ignore() {}
 
@@ -98,9 +104,28 @@ export function PagePreviewCard({
   contactDraft: ContactDraft;
 }) {
   const style = pageKind === "links" ? linksDraft : contactDraft;
-  const theme = useResolvedTheme(style.theme);
   const bannerSrc = imagePreview(style.banner.image);
-  const banner = bannerSrc ? { src: bannerSrc, focus: style.banner.focus } : null;
+  // The draft's photo settings, with a stand-in id (the image may not be stored yet).
+  const theme = useResolvedTheme(
+    bannerSrc
+      ? {
+          ...style.theme,
+          banner: {
+            imageId: PREVIEW_IMAGE_ID,
+            focus: style.banner.focus,
+            display: style.banner.display,
+            height: style.banner.height,
+            fade: style.banner.fade,
+            tint: style.banner.tint,
+            blur: style.banner.blur,
+          },
+        }
+      : style.theme,
+  );
+  const photo = bannerSrc ? theme.photo : null;
+  const banner =
+    bannerSrc && photo?.display === "framed" ? { src: bannerSrc, focus: photo.focus } : null;
+  const backdrop = bannerSrc && photo && photo.display !== "framed" ? photo : null;
   let empty: boolean;
   let body: ReactNode;
   if (pageKind === "links") {
@@ -177,10 +202,20 @@ export function PagePreviewCard({
         {empty ? (
           <EmptyPagePreview kind={pageKind} />
         ) : (
-          <ThemeScope theme={theme} className="size-full">
-            <ScaledPage>
+          <ThemeScope theme={theme} className="size-full" style={PHONE_VIEWPORT}>
+            <ScaledPage
+              isolate={Boolean(backdrop)}
+              backdrop={
+                backdrop && bannerSrc
+                  ? (visible) => (
+                      <PagePhoto photo={backdrop} src={bannerSrc} preview visibleHeight={visible} />
+                    )
+                  : undefined
+              }
+            >
               {/* The public page's shell and body (routes/l, routes/c), minus the full-height viewport. */}
               <div className="flex flex-col px-4 pb-12 pt-8">
+                {backdrop ? <PhotoSpacer photo={backdrop} /> : null}
                 <div className="stagger-in flex flex-col gap-8 pt-4 sm:pt-8">{body}</div>
                 <PublicPageFooter />
               </div>
@@ -198,7 +233,17 @@ export function PagePreviewCard({
  * tracking), the preview is only a picture of it. Inline-size containment
  * keeps the page's fixed width from widening the card on narrow screens.
  */
-function ScaledPage({ children }: { children: ReactNode }) {
+function ScaledPage({
+  children,
+  isolate = false,
+  backdrop,
+}: {
+  children: ReactNode;
+  /** The page has a photo layer behind its content. */
+  isolate?: boolean;
+  /** The page photo, given the visible height of the preview in page pixels. */
+  backdrop?: (visibleHeight: number) => ReactNode;
+}) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState<number | null>(null);
   const [viewportHeight, setViewportHeight] = useState(0);
@@ -227,7 +272,7 @@ function ScaledPage({ children }: { children: ReactNode }) {
       {/* Painted here too, so a background pattern scales with the page. */}
       <div
         inert
-        className="page-theme"
+        className={isolate ? "page-theme relative isolate" : "page-theme"}
         style={{
           width: PAGE_WIDTH,
           zoom: scale ?? 1,
@@ -236,6 +281,7 @@ function ScaledPage({ children }: { children: ReactNode }) {
           visibility: scale === null ? "hidden" : undefined,
         }}
       >
+        {backdrop && scale ? backdrop(Math.floor(viewportHeight / scale)) : null}
         {children}
       </div>
     </div>
