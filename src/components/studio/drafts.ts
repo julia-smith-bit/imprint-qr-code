@@ -22,6 +22,7 @@ import type {
 } from "@/lib/creations.functions";
 import type { ContactTemplate, Hint, LinkHubTemplate } from "@/lib/templates";
 import {
+  BANNER_FOCUS_DEFAULT,
   DEFAULT_THEME,
   sanitizeTheme,
   type BannerDisplay,
@@ -46,6 +47,8 @@ export function imagePreview(ref: ImageRef): string | null {
 export type BannerDraft = {
   image: ImageRef;
   focus: BannerFocus;
+  /** The photo's width over its height, once known. */
+  ratio: number | null;
   display: BannerDisplay;
   height: BannerHeight;
   fade: BannerFade;
@@ -56,7 +59,8 @@ export type BannerDraft = {
 /** No photo, with the default settings ready for when one is added. */
 export const NO_BANNER: BannerDraft = {
   image: NO_IMAGE,
-  focus: "center",
+  focus: BANNER_FOCUS_DEFAULT,
+  ratio: null,
   display: "banner",
   height: "medium",
   fade: "soft",
@@ -68,6 +72,7 @@ export const NO_BANNER: BannerDraft = {
 function bannerStyle(banner: BannerDraft): Omit<BannerSettings, "imageId"> {
   return {
     focus: banner.focus,
+    ...(banner.ratio ? { ratio: banner.ratio } : {}),
     display: banner.display,
     height: banner.height,
     fade: banner.fade,
@@ -501,6 +506,7 @@ function styleFromCreation(creation: EditableCreation): StyleDraft {
       ? {
           image: { id: banner.imageId, upload: null },
           focus: banner.focus,
+          ratio: banner.ratio ?? null,
           display: banner.display ?? "banner",
           height: banner.height ?? "medium",
           fade: banner.fade ?? "soft",

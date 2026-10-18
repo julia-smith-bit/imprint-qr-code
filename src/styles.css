@@ -244,8 +244,9 @@
  *
  * Banner: full width at the top, fading into the page through a mask, so it
  * blends with any theme color or pattern. Height and fade come from the theme
- * (--page-photo-height, --page-photo-fade); --page-vh is the viewport's 1%
- * (the studio preview sets a phone's).
+ * (--page-photo-height, --page-photo-fade). The height depends on the width
+ * only (--page-vw, 1% of it; the studio preview sets its own), never on the
+ * viewport height, which changes while a phone's browser bars move.
  */
 .page-photo-banner {
   position: absolute;

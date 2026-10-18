@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy, ExternalLink, Link2, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/stats/segmented";
 import { ThemeScope } from "@/components/page-theme";
 import { useResolvedTheme } from "@/components/page-theme-context";
 import {
@@ -17,10 +18,17 @@ import { imagePreview, type ContactDraft, type LinksDraft } from "@/components/s
 import type { CreationKind } from "@/lib/creations";
 import { contactPreview, linksPreview } from "@/lib/page-preview";
 
-/** The public page column (`max-w-md`); the preview renders at this width and scales to fit. */
-const PAGE_WIDTH = 448;
-/** Banner heights in the preview follow a phone's screen (1% of 844px). */
-const PHONE_VIEWPORT = { "--page-vh": "8.44px" };
+/**
+ * The widths the preview renders at before scaling to fit: the public page's
+ * column (`max-w-md`, as on a phone) and a laptop window, where a full-width
+ * banner is much wider than it is tall and crops the most.
+ */
+const PREVIEW_WIDTHS = { phone: 448, desktop: 1280 } as const;
+type PreviewSize = keyof typeof PREVIEW_WIDTHS;
+const SIZE_OPTIONS: readonly { value: PreviewSize; label: string }[] = [
+  { value: "phone", label: "Phone" },
+  { value: "desktop", label: "Desktop" },
+];
 /** Stands in for a page photo that may not be stored yet (only its settings matter here). */
 const PREVIEW_IMAGE_ID = "previewphoto00000000";
 
@@ -103,6 +111,8 @@ export function PagePreviewCard({
   linksDraft: LinksDraft;
   contactDraft: ContactDraft;
 }) {
+  const [size, setSize] = useState<PreviewSize>("phone");
+  const width = PREVIEW_WIDTHS[size];
   const style = pageKind === "links" ? linksDraft : contactDraft;
   const bannerSrc = imagePreview(style.banner.image);
   // The draft's photo settings, with a stand-in id (the image may not be stored yet).
@@ -113,6 +123,7 @@ export function PagePreviewCard({
           banner: {
             imageId: PREVIEW_IMAGE_ID,
             focus: style.banner.focus,
+            ...(style.banner.ratio ? { ratio: style.banner.ratio } : {}),
             display: style.banner.display,
             height: style.banner.height,
             fade: style.banner.fade,
@@ -202,8 +213,14 @@ export function PagePreviewCard({
         {empty ? (
           <EmptyPagePreview kind={pageKind} />
         ) : (
-          <ThemeScope theme={theme} className="size-full" style={PHONE_VIEWPORT}>
+          <ThemeScope
+            theme={theme}
+            className="size-full"
+            // Banner heights follow the width the page is drawn at (1% of it).
+            style={{ "--page-vw": `${width / 100}px` }}
+          >
             <ScaledPage
+              width={width}
               isolate={Boolean(backdrop)}
               backdrop={
                 backdrop && bannerSrc
@@ -214,7 +231,7 @@ export function PagePreviewCard({
               }
             >
               {/* The public page's shell and body (routes/l, routes/c), minus the full-height viewport. */}
-              <div className="flex flex-col px-4 pb-12 pt-8">
+              <div className="mx-auto flex w-full max-w-md flex-col px-4 pb-12 pt-8">
                 {backdrop ? <PhotoSpacer photo={backdrop} /> : null}
                 <div className="stagger-in flex flex-col gap-8 pt-4 sm:pt-8">{body}</div>
                 <PublicPageFooter />
@@ -223,6 +240,15 @@ export function PagePreviewCard({
           </ThemeScope>
         )}
       </div>
+      {empty ? null : (
+        <Segmented
+          label="Preview size"
+          value={size}
+          options={SIZE_OPTIONS}
+          onChange={setSize}
+          className="mt-3 w-full"
+        />
+      )}
     </div>
   );
 }
@@ -235,10 +261,13 @@ export function PagePreviewCard({
  */
 function ScaledPage({
   children,
+  width,
   isolate = false,
   backdrop,
 }: {
   children: ReactNode;
+  /** The width the page is laid out at before scaling. */
+  width: number;
   /** The page has a photo layer behind its content. */
   isolate?: boolean;
   /** The page photo, given the visible height of the preview in page pixels. */
@@ -252,14 +281,14 @@ function ScaledPage({
     const viewport = viewportRef.current;
     if (!viewport) return;
     const measure = () => {
-      if (viewport.clientWidth > 0) setScale(viewport.clientWidth / PAGE_WIDTH);
+      if (viewport.clientWidth > 0) setScale(viewport.clientWidth / width);
       setViewportHeight(viewport.clientHeight);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(viewport);
     return () => observer.disconnect();
-  }, []);
+  }, [width]);
 
   return (
     <div
@@ -274,7 +303,7 @@ function ScaledPage({
         inert
         className={isolate ? "page-theme relative isolate" : "page-theme"}
         style={{
-          width: PAGE_WIDTH,
+          width,
           zoom: scale ?? 1,
           // Floored: a rounding pixel over would add a scrollbar to short pages.
           minHeight: scale ? Math.floor(viewportHeight / scale) - 1 : undefined,

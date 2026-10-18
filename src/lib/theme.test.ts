@@ -11,7 +11,10 @@ import {
   UI_CONTRAST,
   paletteFromPixels,
   parseTheme,
+  photoHeight,
+  photoHeightPx,
   resolveTheme,
+  sanitizeBanner,
   sanitizeTheme,
   serializeTheme,
   type ResolvedTheme,
@@ -136,7 +139,7 @@ describe("sanitizeTheme", () => {
       corners: "round",
       cards: "outline",
       extra: "<script>",
-      banner: { imageId: "not-an-image-id", focus: "top" },
+      banner: { imageId: "not-an-image-id", focus: 0 },
     });
     assert.deepEqual(theme, { v: 1, preset: "riso", corners: "round" });
   });
@@ -186,7 +189,7 @@ describe("sanitizeTheme", () => {
       v: 1,
       preset: "forest",
       corners: "sharp",
-      banner: { imageId: "abcdefghij0123456789", focus: "top" },
+      banner: { imageId: "abcdefghij0123456789", focus: 0 },
     };
     assert.deepEqual(parseTheme(serializeTheme(theme)), theme);
   });
@@ -203,7 +206,7 @@ describe("page photo", () => {
             v: 1,
             preset: preset.id,
             cards,
-            banner: { imageId: IMAGE, focus: "center", display: "page", tint },
+            banner: { imageId: IMAGE, focus: 50, display: "page", tint },
           });
           assert.equal(theme.photo?.display, "page");
           assert.ok(theme.photo!.scrim >= 0.4 && theme.photo!.scrim <= 1);
@@ -229,7 +232,7 @@ describe("page photo", () => {
         palette: { background: color(), ink: color(), surface: color(), accent: color() },
         banner: {
           imageId: IMAGE,
-          focus: "center",
+          focus: 50,
           display: "page",
           tint: i % 2 ? "strong" : "light",
         },
@@ -242,12 +245,12 @@ describe("page photo", () => {
     const light = resolveTheme({
       v: 1,
       preset: "ink",
-      banner: { imageId: IMAGE, focus: "top", display: "page" },
+      banner: { imageId: IMAGE, focus: 0, display: "page" },
     });
     const strong = resolveTheme({
       v: 1,
       preset: "ink",
-      banner: { imageId: IMAGE, focus: "top", display: "page", tint: "strong" },
+      banner: { imageId: IMAGE, focus: 0, display: "page", tint: "strong" },
     });
     assert.ok(strong.photo!.scrim > light.photo!.scrim);
     assert.equal(light.vars["--page-photo-scrim"], String(light.photo!.scrim));
@@ -258,7 +261,7 @@ describe("page photo", () => {
     const withBanner = resolveTheme({
       v: 1,
       preset: "riso",
-      banner: { imageId: IMAGE, focus: "center" },
+      banner: { imageId: IMAGE, focus: 50 },
     });
     assert.equal(withBanner.photo?.display, "banner");
     assert.deepEqual(withBanner.colors, plain.colors);
@@ -271,7 +274,7 @@ describe("page photo", () => {
       preset: "paper",
       banner: {
         imageId: IMAGE,
-        focus: "top",
+        focus: 0,
         display: "banner",
         height: "tall",
         fade: "soft",
@@ -280,21 +283,68 @@ describe("page photo", () => {
         extra: "<script>",
       },
     });
-    assert.deepEqual(theme.banner, { imageId: IMAGE, focus: "top", height: "tall" });
+    assert.deepEqual(theme.banner, { imageId: IMAGE, focus: 0, height: "tall" });
     // Banners saved before display settings existed read as the full-width banner.
     assert.equal(
-      resolveTheme({ v: 1, preset: "paper", banner: { imageId: IMAGE, focus: "center" } }).photo
-        ?.display,
+      resolveTheme({ v: 1, preset: "paper", banner: { imageId: IMAGE, focus: 50 } }).photo?.display,
       "banner",
     );
     assert.equal(
       resolveTheme({
         v: 1,
         preset: "paper",
-        banner: { imageId: IMAGE, focus: "center", display: "framed", blur: true },
+        banner: { imageId: IMAGE, focus: 50, display: "framed", blur: true },
       }).photo?.blur,
       false,
     );
+  });
+
+  it("reads older position words and keeps focus a whole percentage", () => {
+    const focus = (value: unknown) => sanitizeBanner({ imageId: IMAGE, focus: value })?.focus;
+    assert.equal(focus("top"), 0);
+    assert.equal(focus("center"), 50);
+    assert.equal(focus("bottom"), 100);
+    assert.equal(focus(33.4), 33);
+    assert.equal(focus(-20), 0);
+    assert.equal(focus(250), 100);
+    assert.equal(focus(Number.NaN), 50);
+    assert.equal(focus("left"), 50);
+    assert.equal(focus(undefined), 50);
+  });
+
+  it("keeps a sensible photo ratio only", () => {
+    const ratio = (value: unknown) =>
+      sanitizeBanner({ imageId: IMAGE, focus: 50, ratio: value })?.ratio;
+    assert.equal(ratio(4 / 3), 1.333);
+    assert.equal(ratio(0.75), 0.75);
+    assert.equal(ratio(0), undefined);
+    assert.equal(ratio(40), undefined);
+    assert.equal(ratio("1.5"), undefined);
+    assert.equal(ratio(Number.POSITIVE_INFINITY), undefined);
+  });
+
+  it("sizes the banner from the page's width only", () => {
+    for (const height of ["short", "medium", "tall"] as const) {
+      for (const ratio of [null, 0.75, 1.5, 3]) {
+        const css = photoHeight(height, ratio);
+        // Viewport height units change while a phone's browser bars move.
+        assert.doesNotMatch(css, /vh|svh|dvh|lvh/);
+        assert.match(css, /^clamp\(\d+px, .+, \d+px\)$/);
+      }
+    }
+    // On a phone a 4:3 photo shows whole (390 / (4/3) = 292.5); on a wide screen the cap applies.
+    assert.equal(photoHeightPx("medium", 4 / 3, 390), 292.5);
+    assert.equal(photoHeightPx("medium", 4 / 3, 1440), 480);
+    // Never taller than the photo at full width, but never under the floor.
+    assert.equal(photoHeightPx("tall", 3, 390), 280);
+    assert.equal(photoHeightPx("short", null, 390), 195);
+    const theme = resolveTheme({
+      v: 1,
+      preset: "paper",
+      banner: { imageId: IMAGE, focus: 50, ratio: 1.5 },
+    });
+    assert.equal(theme.vars["--page-photo-height"], photoHeight("medium", 1.5));
+    assert.equal(theme.photo?.ratio, 1.5);
   });
 
   it("without the plan, a whole-page photo shows as the banner", () => {
@@ -302,7 +352,7 @@ describe("page photo", () => {
       {
         v: 1,
         preset: "paper",
-        banner: { imageId: IMAGE, focus: "center", display: "page", tint: "strong" },
+        banner: { imageId: IMAGE, focus: 50, display: "page", tint: "strong" },
       },
       { ...FREE_ENTITLEMENTS, pagePhoto: false },
     );

@@ -141,8 +141,8 @@ export type SaveCreationInput = {
   bannerUpload?: string;
   /** How the new photo shows (position, display, height…), checked like the theme. */
   bannerStyle?: Omit<BannerSettings, "imageId">;
-  /** Older studios sent only the position. */
-  bannerFocus?: BannerFocus;
+  /** Older studios sent only the position (then a word: top, center, bottom). */
+  bannerFocus?: BannerFocus | string;
 };
 
 export type SaveCreationResult = {

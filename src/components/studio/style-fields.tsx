@@ -17,12 +17,12 @@ import {
   PRESET_LIST,
   SCRIM_HIDES_PHOTO,
   paletteFromPixels,
+  photoHeightPx,
   resolveTheme,
   sanitizeTheme,
   type Backdrop,
   type BannerDisplay,
   type BannerFade,
-  type BannerFocus,
   type BannerHeight,
   type BannerTint,
   type CardStyle,
@@ -64,12 +64,6 @@ const MEDIA_OPTIONS: readonly { value: HeaderMedia; label: string }[] = [
   { value: "card", label: "Card" },
   { value: "circle", label: "Circle" },
   { value: "plain", label: "No frame" },
-];
-
-const FOCUS_OPTIONS: readonly { value: BannerFocus; label: string }[] = [
-  { value: "top", label: "Top" },
-  { value: "center", label: "Center" },
-  { value: "bottom", label: "Bottom" },
 ];
 
 const DISPLAY_OPTIONS: readonly { value: BannerDisplay; label: string }[] = [
@@ -571,14 +565,25 @@ function BannerSection({
 }) {
   const preview = imagePreview(style.banner.image);
   const banner = style.banner;
-  const { error, pick } = useImagePicker(BANNER_UPLOAD, (upload) =>
+  // Older banners have no stored ratio: it is measured here, and saved with the next change.
+  const [measured, setMeasured] = useState<number | null>(null);
+  const ratio = banner.ratio ?? measured;
+  const phoneShowsAll =
+    ratio !== null &&
+    visibleShare(photoHeightPx(banner.height, ratio, GUIDE_PHONE), GUIDE_PHONE, ratio) >= 0.999;
+  const { error, pick } = useImagePicker(BANNER_UPLOAD, (upload) => {
+    void imageRatio(upload).then((uploadRatio) =>
+      onStyle((current) => ({
+        ...current,
+        banner: { ...current.banner, image: { id: null, upload }, ratio: uploadRatio },
+      })),
+    );
+  });
+  function set(patch: Partial<StyleDraft["banner"]>) {
     onStyle((current) => ({
       ...current,
-      banner: { ...current.banner, image: { id: null, upload } },
-    })),
-  );
-  function set(patch: Partial<StyleDraft["banner"]>) {
-    onStyle((current) => ({ ...current, banner: { ...current.banner, ...patch } }));
+      banner: { ...current.banner, ratio: current.banner.ratio ?? measured, ...patch },
+    }));
   }
   // Behind the whole page, a mid-tone page color needs a near-solid tint.
   const scrim = useMemo(
@@ -588,7 +593,7 @@ function BannerSection({
             ...style.theme,
             banner: {
               imageId: "previewphoto00000000",
-              focus: "center",
+              focus: 50,
               display: "page",
               tint: banner.tint,
             },
@@ -607,11 +612,11 @@ function BannerSection({
             )}
           >
             {preview ? (
-              <img
+              <PhotoCropGuide
                 src={preview}
-                alt=""
-                className="block aspect-[3/1] w-full object-cover"
-                style={{ objectPosition: `center ${style.banner.focus}` }}
+                ratio={ratio}
+                banner={banner}
+                onRatio={(value) => setMeasured(value)}
               />
             ) : (
               <span className="flex min-h-[4.75rem] w-full items-center gap-3 px-4 py-3">
@@ -627,6 +632,15 @@ function BannerSection({
           </span>
         )}
       </ImageInput>
+      {preview && banner.display !== "page" ? (
+        <p className="-mt-1 text-xs text-muted-foreground">
+          {banner.display === "banner"
+            ? phoneShowsAll
+              ? "The bright area is what a wide screen shows; a phone shows the whole photo."
+              : "The bright area is what a wide screen shows; the dashed line, a phone."
+            : "The bright area is what the frame shows."}
+        </p>
+      ) : null}
       {preview ? (
         <>
           <div className="flex flex-col gap-1.5">
@@ -639,68 +653,61 @@ function BannerSection({
               className="w-full"
             />
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {banner.display !== "page" ? (
-              <div className="flex flex-col gap-1.5">
-                <p className="text-xs text-muted-foreground">Position</p>
-                <Segmented
-                  label="Photo position"
-                  value={banner.focus}
-                  options={FOCUS_OPTIONS}
-                  onChange={(focus) => set({ focus })}
-                  className="w-full"
-                />
-              </div>
-            ) : null}
-            {banner.display === "banner" ? (
-              <>
-                <div className="flex flex-col gap-1.5">
-                  <p className="text-xs text-muted-foreground">Height</p>
-                  <Segmented
-                    label="Banner height"
-                    value={banner.height}
-                    options={HEIGHT_OPTIONS}
-                    onChange={(height) => set({ height })}
-                    className="w-full"
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <p className="text-xs text-muted-foreground">Fade into the page</p>
-                  <Segmented
-                    label="Banner fade"
-                    value={banner.fade}
-                    options={FADE_OPTIONS}
-                    onChange={(fade) => set({ fade })}
-                    className="w-full"
-                  />
-                </div>
-              </>
-            ) : null}
-            {banner.display === "page" ? (
-              <>
-                <div className="flex flex-col gap-1.5">
-                  <p className="text-xs text-muted-foreground">Tint</p>
-                  <Segmented
-                    label="Photo tint"
-                    value={banner.tint}
-                    options={TINT_OPTIONS}
-                    onChange={(tint) => set({ tint })}
-                    className="w-full"
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <p className="text-xs text-muted-foreground">Blur</p>
-                  <Segmented
-                    label="Photo blur"
-                    value={banner.blur ? "soft" : "off"}
-                    options={BLUR_OPTIONS}
-                    onChange={(blur) => set({ blur: blur === "soft" })}
-                    className="w-full"
-                  />
-                </div>
-              </>
-            ) : null}
-          </div>
+          {banner.display !== "page" ? (
+            <FocusSlider value={banner.focus} onChange={(focus) => set({ focus })} />
+          ) : null}
+          {banner.display !== "framed" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {banner.display === "banner" ? (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <p className="text-xs text-muted-foreground">Height</p>
+                    <Segmented
+                      label="Banner height"
+                      value={banner.height}
+                      options={HEIGHT_OPTIONS}
+                      onChange={(height) => set({ height })}
+                      className="w-full"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <p className="text-xs text-muted-foreground">Fade into the page</p>
+                    <Segmented
+                      label="Banner fade"
+                      value={banner.fade}
+                      options={FADE_OPTIONS}
+                      onChange={(fade) => set({ fade })}
+                      className="w-full"
+                    />
+                  </div>
+                </>
+              ) : null}
+              {banner.display === "page" ? (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <p className="text-xs text-muted-foreground">Tint</p>
+                    <Segmented
+                      label="Photo tint"
+                      value={banner.tint}
+                      options={TINT_OPTIONS}
+                      onChange={(tint) => set({ tint })}
+                      className="w-full"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <p className="text-xs text-muted-foreground">Blur</p>
+                    <Segmented
+                      label="Photo blur"
+                      value={banner.blur ? "soft" : "off"}
+                      options={BLUR_OPTIONS}
+                      onChange={(blur) => set({ blur: blur === "soft" })}
+                      className="w-full"
+                    />
+                  </div>
+                </>
+              ) : null}
+            </div>
+          ) : null}
           {banner.display === "page" && scrim >= SCRIM_HIDES_PHOTO ? (
             <p className="text-xs text-muted-foreground" role="status">
               With this page color the photo is mostly covered, so text stays readable. A lighter or
@@ -724,6 +731,133 @@ function BannerSection({
       ) : null}
     </Section>
   );
+}
+
+/** Page widths the crop guide shows: a phone, and a wide desktop window. */
+const GUIDE_PHONE = 390;
+const GUIDE_DESKTOP = 1440;
+/** The framed photo's shape (PageHeading's aspect-[3/1]). */
+const FRAMED_RATIO = 3;
+
+/** How much of the photo's height a frame this tall shows at this width (0–1). */
+function visibleShare(frameHeight: number, width: number, ratio: number): number {
+  return Math.min(1, frameHeight / (width / ratio));
+}
+
+/**
+ * The whole photo, with the band each screen keeps: the bright area for a
+ * wide screen (or the frame), a dashed line for a phone. It follows the
+ * position slider, so creators see the crop instead of guessing it.
+ */
+function PhotoCropGuide({
+  src,
+  ratio,
+  banner,
+  onRatio,
+}: {
+  src: string;
+  ratio: number | null;
+  banner: StyleDraft["banner"];
+  onRatio: (ratio: number) => void;
+}) {
+  const shown = ratio ?? FRAMED_RATIO;
+  // Tall photos are narrowed so the guide stays a sensible height.
+  const width = `${(shown / Math.max(shown, 2)) * 100}%`;
+  let main: number | null = null;
+  let phone: number | null = null;
+  if (banner.display === "banner") {
+    main = visibleShare(photoHeightPx(banner.height, ratio, GUIDE_DESKTOP), GUIDE_DESKTOP, shown);
+    phone = visibleShare(photoHeightPx(banner.height, ratio, GUIDE_PHONE), GUIDE_PHONE, shown);
+  } else if (banner.display === "framed") {
+    main = Math.min(1, shown / FRAMED_RATIO);
+  }
+  const band = (share: number) => ({
+    top: `${(1 - share) * banner.focus}%`,
+    height: `${share * 100}%`,
+  });
+  return (
+    <span
+      className="relative mx-auto block overflow-hidden"
+      style={{ width, aspectRatio: String(shown) }}
+    >
+      <img
+        src={src}
+        alt=""
+        className="block size-full object-cover"
+        onLoad={(event) => {
+          const { naturalWidth, naturalHeight } = event.currentTarget;
+          if (naturalWidth > 0 && naturalHeight > 0)
+            onRatio(roundRatio(naturalWidth / naturalHeight));
+        }}
+      />
+      {main !== null && main < 0.999 ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 rounded-[2px] shadow-[0_0_0_9999px_rgb(0_0_0/0.45)] outline outline-2 outline-white"
+          style={band(main)}
+        />
+      ) : null}
+      {phone !== null && phone < 0.999 ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-1 border-2 border-dashed border-white/90"
+          style={band(phone)}
+        />
+      ) : null}
+    </span>
+  );
+}
+
+/** Which band of the photo stays in view: top to bottom, as a percentage. */
+function FocusSlider({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-xs text-muted-foreground">
+        Position
+      </label>
+      <input
+        id={id}
+        type="range"
+        min={0}
+        max={100}
+        step={1}
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+        aria-label="Photo position"
+        aria-valuetext={focusLabel(value)}
+        className="h-9 w-full cursor-pointer accent-foreground"
+      />
+      <div className="flex justify-between text-xs text-muted-foreground" aria-hidden>
+        <span>Top</span>
+        <span>Center</span>
+        <span>Bottom</span>
+      </div>
+    </div>
+  );
+}
+
+function focusLabel(value: number): string {
+  if (value <= 5) return "Top";
+  if (value >= 95) return "Bottom";
+  if (value >= 45 && value <= 55) return "Center";
+  return `${value}% from the top`;
+}
+
+function roundRatio(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+/** A photo's width over its height, or null when it can't be read. */
+async function imageRatio(src: string): Promise<number | null> {
+  try {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    return image.naturalHeight > 0 ? roundRatio(image.naturalWidth / image.naturalHeight) : null;
+  } catch {
+    return null;
+  }
 }
 
 function LinkViewSection({

@@ -63,7 +63,7 @@ export function PagePhoto({
   /** Preview only: the height of the visible area, which the photo fills. */
   visibleHeight?: number;
 }) {
-  const position = { objectPosition: `center ${photo.focus}` };
+  const position = { objectPosition: `center ${photo.focus}%` };
   if (photo.display === "page") {
     return (
       <div
@@ -213,7 +213,7 @@ export function PageHeading({
           src={banner.src}
           alt=""
           className="block aspect-[3/1] w-full self-stretch rounded-2xl bg-well object-cover"
-          style={{ objectPosition: `center ${banner.focus}` }}
+          style={{ objectPosition: `center ${banner.focus}%` }}
         />
       ) : null}
       {media ? (

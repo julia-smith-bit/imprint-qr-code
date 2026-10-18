@@ -81,8 +81,17 @@ export type HeaderAlign = (typeof HEADER_ALIGNS)[number];
 export const HEADER_MEDIA = ["card", "circle", "plain"] as const;
 export type HeaderMedia = (typeof HEADER_MEDIA)[number];
 
-export const BANNER_FOCUS = ["top", "center", "bottom"] as const;
-export type BannerFocus = (typeof BANNER_FOCUS)[number];
+/**
+ * Which band of the photo stays in view when the frame crops it: 0 keeps the
+ * top, 100 the bottom (a CSS object-position percentage). Older pages stored
+ * a word, read as 0, 50 or 100.
+ */
+export type BannerFocus = number;
+export const BANNER_FOCUS_DEFAULT = 50;
+const LEGACY_FOCUS: Record<string, BannerFocus> = { top: 0, center: 50, bottom: 100 };
+/** The photo's width over its height, within what an upload can be. */
+const BANNER_RATIO_MIN = 0.2;
+const BANNER_RATIO_MAX = 8;
 
 /**
  * How the page photo shows: `banner`, full width at the top, fading into the
@@ -102,6 +111,8 @@ export type BannerTint = (typeof BANNER_TINTS)[number];
 export type BannerSettings = {
   imageId: string;
   focus: BannerFocus;
+  /** Width over height, measured when it was chosen (older banners don't have it). */
+  ratio?: number;
   display?: BannerDisplay;
   height?: BannerHeight;
   fade?: BannerFade;
@@ -503,10 +514,15 @@ export function sanitizeBanner(value: unknown): BannerSettings | undefined {
   if (!value || typeof value !== "object") return undefined;
   const raw = value as Record<string, unknown>;
   if (!isImageId(raw.imageId)) return undefined;
-  const banner: BannerSettings = {
-    imageId: raw.imageId,
-    focus: oneOf(BANNER_FOCUS, raw.focus) ?? "center",
-  };
+  const banner: BannerSettings = { imageId: raw.imageId, focus: sanitizeFocus(raw.focus) };
+  if (
+    typeof raw.ratio === "number" &&
+    Number.isFinite(raw.ratio) &&
+    raw.ratio >= BANNER_RATIO_MIN &&
+    raw.ratio <= BANNER_RATIO_MAX
+  ) {
+    banner.ratio = Math.round(raw.ratio * 1000) / 1000;
+  }
   const display = oneOf(BANNER_DISPLAYS, raw.display);
   if (display && display !== "banner") banner.display = display;
   const height = oneOf(BANNER_HEIGHTS, raw.height);
@@ -517,6 +533,15 @@ export function sanitizeBanner(value: unknown): BannerSettings | undefined {
   if (tint && tint !== "light") banner.tint = tint;
   if (raw.blur === true) banner.blur = true;
   return banner;
+}
+
+/** A focus percentage (0–100, whole numbers), or an older page's word. */
+export function sanitizeFocus(value: unknown): BannerFocus {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Math.min(100, Math.max(0, Math.round(value)));
+  }
+  if (typeof value === "string" && value in LEGACY_FOCUS) return LEGACY_FOCUS[value];
+  return BANNER_FOCUS_DEFAULT;
 }
 
 /** A stored `creations.theme` value (JSON text) back into a theme. */
@@ -764,6 +789,8 @@ export type ResolvedPhoto = {
   imageId: string;
   display: BannerDisplay;
   focus: BannerFocus;
+  /** Width over height, when known. */
+  ratio: number | null;
   height: BannerHeight;
   fade: BannerFade;
   blur: boolean;
@@ -780,12 +807,40 @@ const SCRIM_MIN = 0.4;
 const SCRIM_MAX = 1;
 /** Above this the photo is mostly hidden (the studio says so). */
 export const SCRIM_HIDES_PHOTO = 0.9;
-/** Banner heights: a share of the viewport, with floors and caps (--page-vh is 1%). */
-const PHOTO_HEIGHTS: Record<BannerHeight, string> = {
-  short: "clamp(180px, calc(var(--page-vh, 1svh) * 30), 320px)",
-  medium: "clamp(220px, calc(var(--page-vh, 1svh) * 40), 420px)",
-  tall: "clamp(280px, calc(var(--page-vh, 1svh) * 52), 560px)",
+/**
+ * Banner heights, from the page's width only: viewport height units change
+ * as a phone's browser bars slide in and out, which made the photo resize
+ * (and crop differently) while scrolling. `share` is the height as a share
+ * of the width, with floors and caps in pixels.
+ */
+const PHOTO_HEIGHTS: Record<BannerHeight, { min: number; share: number; max: number }> = {
+  short: { min: 180, share: 50, max: 320 },
+  medium: { min: 220, share: 75, max: 480 },
+  tall: { min: 280, share: 100, max: 640 },
 };
+
+/**
+ * The banner's height as CSS. Never taller than the photo at full width (a
+ * taller frame would crop its sides instead), so on a phone the whole photo
+ * usually shows; on wide screens the cap applies and the focus picks the band.
+ * --page-vw is 1% of the page's width (the studio preview sets its own).
+ */
+export function photoHeight(height: BannerHeight, ratio: number | null): string {
+  const { min, share, max } = PHOTO_HEIGHTS[height];
+  const vw = "var(--page-vw, 1vw)";
+  const fromWidth = `calc(${vw} * ${share})`;
+  const value = ratio
+    ? `min(${fromWidth}, calc(${vw} * ${Math.round((100 / ratio) * 100) / 100}))`
+    : fromWidth;
+  return `clamp(${min}px, ${value}, ${max}px)`;
+}
+
+/** The banner's height in pixels for a page this wide (the studio's crop guide). */
+export function photoHeightPx(height: BannerHeight, ratio: number | null, width: number): number {
+  const { min, share, max } = PHOTO_HEIGHTS[height];
+  const value = Math.min((width * share) / 100, ratio ? width / ratio : Infinity);
+  return Math.min(max, Math.max(min, value));
+}
 
 /** Text over a whole-page photo aims this high on the page color. */
 const PHOTO_TEXT_CONTRAST = 12;
@@ -889,6 +944,7 @@ export function resolveTheme(
       imageId: banner.imageId,
       display,
       focus: banner.focus,
+      ratio: banner.ratio ?? null,
       height: banner.height ?? "medium",
       fade: banner.fade ?? "soft",
       blur: display === "page" && banner.blur === true,
@@ -952,7 +1008,7 @@ export function resolveTheme(
   };
   if (photo?.display === "page") vars["--page-photo-scrim"] = String(photo.scrim);
   if (photo?.display === "banner") {
-    vars["--page-photo-height"] = PHOTO_HEIGHTS[photo.height];
+    vars["--page-photo-height"] = photoHeight(photo.height, photo.ratio);
     vars["--page-photo-fade"] = photo.fade === "crisp" ? "72%" : "40%";
   }
 
