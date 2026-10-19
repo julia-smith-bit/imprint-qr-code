@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -41,6 +41,14 @@ import { DropLine, MoveAnnouncer, PositionPicker } from "@/components/studio/pos
 import { useDragReorder, useMoveFeedback } from "@/components/studio/use-drag-reorder";
 import { moveItem, positionOptions, shortLabel } from "@/lib/reorder";
 import { SocialFields } from "@/components/studio/social-fields";
+import {
+  CardFold,
+  CardFoldButton,
+  FoldAllButton,
+  FoldRegion,
+  FoldSection,
+} from "@/components/studio/fold-section";
+import { itemProblem, itemSummary, itemsSummary, problemsSummary } from "@/lib/studio-summary";
 import type { SyncStatus } from "@/components/studio/use-creation-sync";
 
 /** The studio offers what the free plan allows (the server checks again). */
@@ -117,257 +125,304 @@ export function LinkFields({
     });
   }
 
+  /** A new row opens with its first field focused, ready to type. */
+  const focusKey = useRef<string | null>(null);
+  useEffect(() => {
+    const key = focusKey.current;
+    if (!key) return;
+    focusKey.current = null;
+    document.getElementById(`${titleId}-first-${key}`)?.focus();
+  }, [draft.items, titleId]);
+
+  function addRow(row: ItemRow) {
+    focusKey.current = row.key;
+    onChange((current) => ({ ...current, items: [...current.items, row] }));
+  }
+
+  const problems = draft.items.filter((row) => itemProblem(row)).length;
+  const rowKeys = draft.items.map((row) => row.key);
+
   return (
-    <div className="flex flex-col gap-4">
-      <LogoDrop
-        label="Page logo"
-        hint="Shown on a card at the top of the page"
-        preview={imagePreview(draft.logo)}
-        limits={LOGO_UPLOAD}
-        onChange={(upload) =>
-          onChange((current) => ({
-            ...current,
-            logo: upload ? { id: null, upload } : NO_IMAGE,
-          }))
-        }
-      />
-
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={titleId}>Page title</Label>
-        <Input
-          id={titleId}
-          value={draft.title}
-          maxLength={TITLE_MAX}
-          onChange={(event) => {
-            const title = event.target.value;
-            onChange((current) => ({ ...current, title }));
-          }}
-          placeholder="Spring catalogs"
-          autoComplete="off"
-        />
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <div className="flex items-baseline justify-between gap-3">
-          <Label htmlFor={bioId}>
-            Bio <span className="font-normal text-muted-foreground">(optional)</span>
-          </Label>
-          <span className="text-xs tabular-nums text-muted-foreground">
-            {draft.bio.length} / {BIO_MAX}
-          </span>
-        </div>
-        <Textarea
-          id={bioId}
-          value={draft.bio}
-          maxLength={BIO_MAX}
-          onChange={(event) => {
-            const bio = event.target.value;
-            onChange((current) => ({ ...current, bio }));
-          }}
-          placeholder="Everything we make this season, in one place."
-          rows={3}
-          className="min-h-20"
-        />
-      </div>
-
-      <MoveAnnouncer message={feedback.message} />
-      <ul className="flex flex-col gap-3" {...drag.listProps()}>
-        {draft.items.map((row, index) => {
-          const labelId = `${titleId}-label-${row.key}`;
-          const urlId = `${titleId}-url-${row.key}`;
-          const textId = `${titleId}-text-${row.key}`;
-          const name =
-            row.type === "link"
-              ? `Link ${linkNumbers.get(row.key) ?? index + 1}`
-              : row.type === "header"
-                ? "Section header"
-                : "Text";
-          return (
-            <li
-              key={row.key}
-              {...drag.rowProps(index)}
-              className={cn(
-                "relative flex flex-col gap-3 rounded-lg border bg-card p-3 transition-opacity duration-quick",
-                row.featured ? "border-foreground" : "border-border",
-                drag.dragging === index && "opacity-50",
-              )}
-            >
-              <DropLine
-                before={drag.dropBefore === index}
-                after={drag.dropBefore === draft.items.length && index === draft.items.length - 1}
-              />
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                <p className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
-                  {drag.enabled ? (
-                    <span
-                      {...drag.gripProps(index)}
-                      className="-ml-1 inline-flex size-7 cursor-grab items-center justify-center rounded-md hover:text-foreground active:cursor-grabbing"
-                      title="Drag to move"
-                      aria-hidden
-                    >
-                      <GripVertical className="size-4" />
-                    </span>
-                  ) : null}
-                  {name}
-                  {row.featured ? " · highlighted" : null}
-                </p>
-                <div className="flex items-center gap-0.5">
-                  <PositionPicker
-                    name={name}
-                    index={index}
-                    options={positionOptions(draft.items, index, describeRow)}
-                    onMove={(to) => moveTo(index, to)}
-                    focusToken={feedback.focusToken(row.key)}
-                  />
-                  {row.type === "link" ? (
-                    <RowButton
-                      label={row.featured ? `Stop highlighting ${name}` : `Highlight ${name}`}
-                      pressed={row.featured}
-                      onClick={() => toggleFeatured(row.key)}
-                    >
-                      <Star className={cn("size-4", row.featured && "fill-current")} aria-hidden />
-                    </RowButton>
-                  ) : null}
-                  <RowButton
-                    label={`Move ${name} up`}
-                    disabled={index === 0}
-                    onClick={() => move(index, -1)}
-                  >
-                    <ArrowUp className="size-4" aria-hidden />
-                  </RowButton>
-                  <RowButton
-                    label={`Move ${name} down`}
-                    disabled={index === draft.items.length - 1}
-                    onClick={() => move(index, 1)}
-                  >
-                    <ArrowDown className="size-4" aria-hidden />
-                  </RowButton>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChange((current) => {
-                        const items = current.items.filter((item) => item.key !== row.key);
-                        return { ...current, items: items.length > 0 ? items : [emptyLinkRow()] };
-                      })
-                    }
-                    className="pressable inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
-                    aria-label={`Remove ${name}`}
-                  >
-                    <X className="size-4" aria-hidden />
-                    Remove
-                  </button>
-                </div>
-              </div>
-              {row.type === "link" ? (
-                <>
-                  <div className="flex flex-col gap-2">
-                    <Label htmlFor={labelId}>Label</Label>
-                    <Input
-                      id={labelId}
-                      value={row.label}
-                      maxLength={LABEL_MAX}
-                      onChange={(event) => updateRow(row.key, { label: event.target.value })}
-                      placeholder={row.hint?.label ?? "Summer catalog"}
-                      autoComplete="off"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-2">
-                    <Label htmlFor={urlId}>Address</Label>
-                    <Input
-                      id={urlId}
-                      value={row.url}
-                      maxLength={URL_MAX}
-                      onChange={(event) => updateRow(row.key, { url: event.target.value })}
-                      placeholder={row.hint?.url ?? "https://example.com/catalog.pdf"}
-                      inputMode="url"
-                      autoComplete="off"
-                      spellCheck={false}
-                      autoCapitalize="off"
-                      autoCorrect="off"
-                    />
-                  </div>
-                  <CoverPicker
-                    row={row}
-                    saving={status === "saving"}
-                    onChange={(patch) => updateRow(row.key, patch)}
-                  />
-                </>
-              ) : row.type === "header" ? (
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor={textId}>Header</Label>
-                  <Input
-                    id={textId}
-                    value={row.text}
-                    maxLength={HEADER_MAX}
-                    onChange={(event) => updateRow(row.key, { text: event.target.value })}
-                    placeholder="New this season"
-                    autoComplete="off"
-                  />
-                </div>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <Label htmlFor={textId}>Text</Label>
-                    <span className="text-xs tabular-nums text-muted-foreground">
-                      {row.text.length} / {TEXT_BLOCK_MAX}
-                    </span>
-                  </div>
-                  <Textarea
-                    id={textId}
-                    value={row.text}
-                    maxLength={TEXT_BLOCK_MAX}
-                    onChange={(event) => updateRow(row.key, { text: event.target.value })}
-                    placeholder={row.hint?.text ?? "Open Tuesday to Sunday, 8 am to 4 pm."}
-                    rows={3}
-                    className="min-h-20"
-                  />
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-
-      <div className="grid gap-2 sm:grid-cols-3">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() =>
-            onChange((current) => ({ ...current, items: [...current.items, emptyLinkRow()] }))
-          }
-          disabled={links >= LIMITS.maxLinks}
-        >
-          <Plus />
-          {links >= LIMITS.maxLinks ? `Up to ${LIMITS.maxLinks} links` : "Add link"}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() =>
+    <div className="flex flex-col">
+      <FoldSection
+        id="links:details"
+        title="Page details"
+        summary={draft.title.trim() ? shortLabel(draft.title, 40) : "No title yet"}
+      >
+        <LogoDrop
+          label="Page logo"
+          hint="Shown on a card at the top of the page"
+          preview={imagePreview(draft.logo)}
+          limits={LOGO_UPLOAD}
+          onChange={(upload) =>
             onChange((current) => ({
               ...current,
-              items: [...current.items, emptyTextRow("header")],
+              logo: upload ? { id: null, upload } : NO_IMAGE,
             }))
           }
-          disabled={headers >= LIMITS.maxHeaders}
-        >
-          <Heading />
-          Add header
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() =>
-            onChange((current) => ({ ...current, items: [...current.items, emptyTextRow("text")] }))
-          }
-          disabled={texts >= LIMITS.maxTextBlocks}
-        >
-          <Type />
-          Add text
-        </Button>
-      </div>
+        />
+
+        <div className="flex flex-col gap-2">
+          <Label htmlFor={titleId}>Page title</Label>
+          <Input
+            id={titleId}
+            value={draft.title}
+            maxLength={TITLE_MAX}
+            onChange={(event) => {
+              const title = event.target.value;
+              onChange((current) => ({ ...current, title }));
+            }}
+            placeholder="Spring catalogs"
+            autoComplete="off"
+          />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <div className="flex items-baseline justify-between gap-3">
+            <Label htmlFor={bioId}>
+              Bio <span className="font-normal text-muted-foreground">(optional)</span>
+            </Label>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {draft.bio.length} / {BIO_MAX}
+            </span>
+          </div>
+          <Textarea
+            id={bioId}
+            value={draft.bio}
+            maxLength={BIO_MAX}
+            onChange={(event) => {
+              const bio = event.target.value;
+              onChange((current) => ({ ...current, bio }));
+            }}
+            placeholder="Everything we make this season, in one place."
+            rows={3}
+            className="min-h-20"
+          />
+        </div>
+      </FoldSection>
+
+      <FoldSection
+        id="links:items"
+        title="Links"
+        summary={itemsSummary(draft.items)}
+        problem={problemsSummary(problems)}
+      >
+        <MoveAnnouncer message={feedback.message} />
+        <FoldAllButton keys={rowKeys} noun="cards" />
+        <ul className="flex flex-col gap-3" {...drag.listProps()}>
+          {draft.items.map((row, index) => {
+            const labelId = `${titleId}-first-${row.key}`;
+            const urlId = `${titleId}-url-${row.key}`;
+            const textId = `${titleId}-first-${row.key}`;
+            const name =
+              row.type === "link"
+                ? `Link ${linkNumbers.get(row.key) ?? index + 1}`
+                : row.type === "header"
+                  ? "Section header"
+                  : "Text";
+            return (
+              <CardFold key={row.key} id={row.key}>
+                {(fold) => (
+                  <li
+                    {...drag.rowProps(index)}
+                    className={cn(
+                      "relative flex flex-col rounded-lg border bg-card p-3 transition-opacity duration-quick",
+                      row.featured ? "border-foreground" : "border-border",
+                      drag.dragging === index && "opacity-50",
+                    )}
+                  >
+                    <DropLine
+                      before={drag.dropBefore === index}
+                      after={
+                        drag.dropBefore === draft.items.length && index === draft.items.length - 1
+                      }
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                      <div className="flex min-w-[10rem] flex-1 items-center gap-1">
+                        {drag.enabled ? (
+                          <span
+                            {...drag.gripProps(index)}
+                            className="-ml-1 inline-flex size-7 shrink-0 cursor-grab items-center justify-center rounded-md text-muted-foreground hover:text-foreground active:cursor-grabbing"
+                            title="Drag to move"
+                            aria-hidden
+                          >
+                            <GripVertical className="size-4" />
+                          </span>
+                        ) : null}
+                        <CardFoldButton
+                          open={fold.open}
+                          onToggle={fold.toggle}
+                          controls={fold.regionId}
+                          name={
+                            <>
+                              {name}
+                              {row.featured ? (
+                                <span className="inline-flex items-center gap-0.5">
+                                  · <Star className="size-3 fill-current" aria-hidden /> highlighted
+                                </span>
+                              ) : null}
+                            </>
+                          }
+                          summary={itemSummary(row)}
+                          problem={itemProblem(row)}
+                        />
+                      </div>
+                      <div className="flex items-center gap-0.5">
+                        <PositionPicker
+                          name={name}
+                          index={index}
+                          options={positionOptions(draft.items, index, describeRow)}
+                          onMove={(to) => moveTo(index, to)}
+                          focusToken={feedback.focusToken(row.key)}
+                        />
+                        {row.type === "link" ? (
+                          <RowButton
+                            label={row.featured ? `Stop highlighting ${name}` : `Highlight ${name}`}
+                            pressed={row.featured}
+                            onClick={() => toggleFeatured(row.key)}
+                          >
+                            <Star className={cn("size-4", row.featured && "fill-current")} aria-hidden />
+                          </RowButton>
+                        ) : null}
+                        <RowButton
+                          label={`Move ${name} up`}
+                          disabled={index === 0}
+                          onClick={() => move(index, -1)}
+                        >
+                          <ArrowUp className="size-4" aria-hidden />
+                        </RowButton>
+                        <RowButton
+                          label={`Move ${name} down`}
+                          disabled={index === draft.items.length - 1}
+                          onClick={() => move(index, 1)}
+                        >
+                          <ArrowDown className="size-4" aria-hidden />
+                        </RowButton>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onChange((current) => {
+                              const items = current.items.filter((item) => item.key !== row.key);
+                              return { ...current, items: items.length > 0 ? items : [emptyLinkRow()] };
+                            })
+                          }
+                          className="pressable inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
+                          aria-label={`Remove ${name}`}
+                        >
+                          <X className="size-4" aria-hidden />
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                    <FoldRegion id={fold.regionId} open={fold.open}>
+                      <div className="flex flex-col gap-3 pt-3">
+                        {row.type === "link" ? (
+                          <>
+                            <div className="flex flex-col gap-2">
+                              <Label htmlFor={labelId}>Label</Label>
+                              <Input
+                                id={labelId}
+                                value={row.label}
+                                maxLength={LABEL_MAX}
+                                onChange={(event) => updateRow(row.key, { label: event.target.value })}
+                                placeholder={row.hint?.label ?? "Summer catalog"}
+                                autoComplete="off"
+                              />
+                            </div>
+                            <div className="flex flex-col gap-2">
+                              <Label htmlFor={urlId}>Address</Label>
+                              <Input
+                                id={urlId}
+                                value={row.url}
+                                maxLength={URL_MAX}
+                                onChange={(event) => updateRow(row.key, { url: event.target.value })}
+                                placeholder={row.hint?.url ?? "https://example.com/catalog.pdf"}
+                                inputMode="url"
+                                autoComplete="off"
+                                spellCheck={false}
+                                autoCapitalize="off"
+                                autoCorrect="off"
+                              />
+                            </div>
+                            <CoverPicker
+                              row={row}
+                              saving={status === "saving"}
+                              onChange={(patch) => updateRow(row.key, patch)}
+                            />
+                          </>
+                        ) : row.type === "header" ? (
+                          <div className="flex flex-col gap-2">
+                            <Label htmlFor={textId}>Header</Label>
+                            <Input
+                              id={textId}
+                              value={row.text}
+                              maxLength={HEADER_MAX}
+                              onChange={(event) => updateRow(row.key, { text: event.target.value })}
+                              placeholder="New this season"
+                              autoComplete="off"
+                            />
+                          </div>
+                        ) : (
+                          <div className="flex flex-col gap-2">
+                            <div className="flex items-baseline justify-between gap-3">
+                              <Label htmlFor={textId}>Text</Label>
+                              <span className="text-xs tabular-nums text-muted-foreground">
+                                {row.text.length} / {TEXT_BLOCK_MAX}
+                              </span>
+                            </div>
+                            <Textarea
+                              id={textId}
+                              value={row.text}
+                              maxLength={TEXT_BLOCK_MAX}
+                              onChange={(event) => updateRow(row.key, { text: event.target.value })}
+                              placeholder={row.hint?.text ?? "Open Tuesday to Sunday, 8 am to 4 pm."}
+                              rows={3}
+                              className="min-h-20"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </FoldRegion>
+                  </li>
+                )}
+              </CardFold>
+            );
+          })}
+        </ul>
+
+        <div className="grid gap-2 sm:grid-cols-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => addRow(emptyLinkRow())}
+            disabled={links >= LIMITS.maxLinks}
+          >
+            <Plus />
+            {links >= LIMITS.maxLinks ? `Up to ${LIMITS.maxLinks} links` : "Add link"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => addRow(emptyTextRow("header"))}
+            disabled={headers >= LIMITS.maxHeaders}
+          >
+            <Heading />
+            Add header
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => addRow(emptyTextRow("text"))}
+            disabled={texts >= LIMITS.maxTextBlocks}
+          >
+            <Type />
+            Add text
+          </Button>
+        </div>
+      </FoldSection>
 
       <SocialFields
+        foldId="links:socials"
         socials={draft.socials}
         onChange={(update) =>
           onChange((current) => ({ ...current, socials: update(current.socials) }))

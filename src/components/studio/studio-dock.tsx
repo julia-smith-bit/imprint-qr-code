@@ -1,0 +1,406 @@
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentProps,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { Link } from "@tanstack/react-router";
+import {
+  m,
+  useMotionValue,
+  useReducedMotion,
+  useSpring,
+  useTransform,
+  type MotionValue,
+} from "motion/react";
+import {
+  ChartColumn,
+  CircleEllipsis,
+  ExternalLink,
+  FolderOpen,
+  Palette,
+  PenLine,
+  Plus,
+  QrCode,
+  type LucideIcon,
+} from "lucide-react";
+import { Popover } from "@/components/ui/popover";
+import type { SyncStatus } from "@/components/studio/use-creation-sync";
+import { panelId, tabId, type FormTab } from "@/components/studio/studio-tabs";
+import { cn } from "@/lib/utils";
+
+const TABS: readonly { value: FormTab; label: string; Icon: LucideIcon }[] = [
+  { value: "content", label: "Content", Icon: PenLine },
+  { value: "style", label: "Style", Icon: Palette },
+  { value: "qr", label: "QR code", Icon: QrCode },
+];
+
+function subscribeMedia(query: string) {
+  return (listener: () => void) => {
+    const media = window.matchMedia(query);
+    media.addEventListener("change", listener);
+    return () => media.removeEventListener("change", listener);
+  };
+}
+
+function useMedia(query: string): boolean {
+  return useSyncExternalStore(
+    subscribeMedia(query),
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
+}
+
+const NOT_TYPED = new Set(["checkbox", "radio", "range", "button", "submit", "reset", "file", "color", "image"]);
+
+function isTextField(element: Element | null): boolean {
+  if (!(element instanceof HTMLElement)) return false;
+  if (element.isContentEditable || element instanceof HTMLTextAreaElement) return true;
+  return element instanceof HTMLInputElement && !NOT_TYPED.has(element.type);
+}
+
+/**
+ * True while a text field has focus on a touch screen: the on-screen keyboard
+ * is up, and the dock steps aside so it never covers what's being typed.
+ */
+function useTypingOnTouch(): boolean {
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    const coarse = window.matchMedia("(pointer: coarse)");
+    const update = () => setTyping(coarse.matches && isTextField(document.activeElement));
+    // Between two fields focus briefly leaves both: check once it has landed.
+    const settle = () => window.requestAnimationFrame(update);
+    document.addEventListener("focusin", update);
+    document.addEventListener("focusout", settle);
+    return () => {
+      document.removeEventListener("focusin", update);
+      document.removeEventListener("focusout", settle);
+    };
+  }, []);
+  return typing;
+}
+
+/**
+ * The studio's floating dock (the Aceternity pattern): Content, Style and QR
+ * code are tabs; Actions opens the page's actions above it. Each item is a
+ * big icon with its name underneath. On a mouse the icons swell as the
+ * pointer nears; on phones it is a bar along the bottom.
+ */
+export function StudioDock({
+  baseId,
+  tab,
+  onTab,
+  pageUrl,
+  pageId,
+  status,
+  onNewPage,
+}: {
+  baseId: string;
+  tab: FormTab;
+  onTab: (tab: FormTab) => void;
+  pageUrl: string | null;
+  pageId: string | null;
+  status: SyncStatus;
+  onNewPage: () => void;
+}) {
+  const mouseX = useMotionValue(Infinity);
+  const reduced = useReducedMotion();
+  const magnify = useMedia("(hover: hover) and (pointer: fine) and (min-width: 640px)") && !reduced;
+  const typing = useTypingOnTouch();
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  // Fields reached with Tab scroll clear of the dock.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.scrollPaddingBottom = "7.5rem";
+    return () => {
+      root.style.scrollPaddingBottom = "";
+    };
+  }, []);
+
+  function onTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const last = TABS.length - 1;
+    const next =
+      event.key === "ArrowRight"
+        ? index === last
+          ? 0
+          : index + 1
+        : event.key === "ArrowLeft"
+          ? index === 0
+            ? last
+            : index - 1
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? last
+              : null;
+    if (next === null) return;
+    event.preventDefault();
+    const target = TABS[next];
+    if (!target) return;
+    onTab(target.value);
+    tabRefs.current[next]?.focus();
+  }
+
+  return (
+    <div className="studio-dock-wrap" data-hidden={typing ? "" : undefined} inert={typing}>
+      <nav
+        aria-label="Studio"
+        className="studio-dock"
+        onMouseMove={(event) => {
+          if (magnify) mouseX.set(event.clientX);
+        }}
+        onMouseLeave={() => mouseX.set(Infinity)}
+      >
+        <div role="tablist" aria-label="Edit" className="studio-dock-group">
+          {TABS.map((item, index) => {
+            const selected = item.value === tab;
+            return (
+              <DockItem
+                key={item.value}
+                ref={(node) => {
+                  tabRefs.current[index] = node;
+                }}
+                mouseX={mouseX}
+                Icon={item.Icon}
+                label={item.label}
+                active={selected}
+                role="tab"
+                id={tabId(baseId, item.value)}
+                aria-selected={selected}
+                aria-controls={panelId(baseId)}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => onTab(item.value)}
+                onKeyDown={(event) => onTabKey(event, index)}
+              />
+            );
+          })}
+        </div>
+        <span aria-hidden className="studio-dock-divider" />
+        <ActionsMenu
+          mouseX={mouseX}
+          pageUrl={pageUrl}
+          pageId={pageId}
+          status={status}
+          onNewPage={onNewPage}
+        />
+      </nav>
+    </div>
+  );
+}
+
+function DockItem({
+  mouseX,
+  Icon,
+  label,
+  active,
+  className,
+  ref,
+  ...props
+}: ComponentProps<"button"> & {
+  mouseX: MotionValue<number>;
+  Icon: LucideIcon;
+  label: string;
+  active: boolean;
+}) {
+  const box = useRef<HTMLSpanElement>(null);
+  const distance = useTransform(mouseX, (x) => {
+    const rect = box.current?.getBoundingClientRect();
+    return rect && Number.isFinite(x) ? x - (rect.left + rect.width / 2) : Infinity;
+  });
+  const spring = { mass: 0.1, stiffness: 160, damping: 13 };
+  const boxSize = useSpring(useTransform(distance, [-120, 0, 120], [40, 54, 40]), spring);
+  const iconSize = useSpring(useTransform(distance, [-120, 0, 120], [24, 30, 24]), spring);
+  return (
+    <button
+      ref={ref}
+      type="button"
+      {...props}
+      data-active={active ? "" : undefined}
+      className={cn(
+        "studio-dock-item focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card",
+        active ? "bg-foreground text-background" : "text-muted-foreground hover:bg-well hover:text-foreground",
+        className,
+      )}
+    >
+      <m.span ref={box} style={{ width: boxSize, height: boxSize }} className="flex items-center justify-center">
+        <m.span style={{ width: iconSize, height: iconSize }} className="flex [&_svg]:size-full">
+          <Icon aria-hidden strokeWidth={1.75} />
+        </m.span>
+      </m.span>
+      <span className="text-xs font-medium leading-none">{label}</span>
+    </button>
+  );
+}
+
+function statusLine(status: SyncStatus, saved: boolean): string {
+  if (status === "saving") return "Saving…";
+  if (status === "error") return "Not saved: see the message above.";
+  return saved ? "Saved. The mark opens this page." : "Not saved yet.";
+}
+
+/** Actions for the page, in a popover above the dock. */
+function ActionsMenu({
+  mouseX,
+  pageUrl,
+  pageId,
+  status,
+  onNewPage,
+}: {
+  mouseX: MotionValue<number>;
+  pageUrl: string | null;
+  pageId: string | null;
+  status: SyncStatus;
+  onNewPage: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const titleId = useId();
+  const listRef = useRef<HTMLUListElement>(null);
+  const saved = Boolean(pageUrl);
+  const close = () => setOpen(false);
+
+  /** Up / Down / Home / End move between the actions, like a menu. */
+  function onListKey(event: KeyboardEvent<HTMLUListElement>) {
+    const items = [...(listRef.current?.querySelectorAll<HTMLElement>("[data-action]") ?? [])];
+    const index = items.indexOf(document.activeElement as HTMLElement);
+    const next =
+      event.key === "ArrowDown"
+        ? (index + 1) % items.length
+        : event.key === "ArrowUp"
+          ? (index - 1 + items.length) % items.length
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? items.length - 1
+              : null;
+    if (next === null) return;
+    event.preventDefault();
+    items[next]?.focus();
+  }
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      aria-labelledby={titleId}
+      // Radix skips links when it picks the first focus; start on the first action instead.
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        listRef.current?.querySelector<HTMLElement>("[data-action]")?.focus();
+      }}
+      trigger={
+        <DockItem
+          mouseX={mouseX}
+          Icon={CircleEllipsis}
+          label="Actions"
+          active={false}
+          // Open, it reads as pressed, not as a fourth selected tab.
+          className={open ? "bg-well text-foreground" : undefined}
+        />
+      }
+    >
+      <div className="flex flex-col gap-0.5 px-2 pb-2 pt-1.5">
+        <p id={titleId} className="text-sm font-medium text-foreground">
+          Page actions
+        </p>
+        <p className="text-xs text-muted-foreground">{statusLine(status, saved)}</p>
+      </div>
+      <ul ref={listRef} className="flex flex-col gap-0.5" onKeyDown={onListKey}>
+        <li>
+          {pageUrl ? (
+            <a
+              href={pageUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-action=""
+              className={ACTION_CLASS}
+              onClick={close}
+            >
+              <ActionBody Icon={ExternalLink} label="Open page" hint="Opens in a new tab" />
+            </a>
+          ) : (
+            <DisabledAction Icon={ExternalLink} label="Open page" />
+          )}
+        </li>
+        <li>
+          {pageUrl && pageId ? (
+            <Link
+              to="/library"
+              search={{ stats: pageId }}
+              data-action=""
+              className={ACTION_CLASS}
+              onClick={close}
+            >
+              <ActionBody Icon={ChartColumn} label="Analytics" hint="Scans and taps for this page" />
+            </Link>
+          ) : (
+            <DisabledAction Icon={ChartColumn} label="Analytics" />
+          )}
+        </li>
+        <li>
+          <button
+            type="button"
+            data-action=""
+            className={ACTION_CLASS}
+            onClick={() => {
+              close();
+              onNewPage();
+            }}
+          >
+            <ActionBody Icon={Plus} label="Start new page" hint="Clear the editor for a new page" />
+          </button>
+        </li>
+        <li>
+          <Link to="/library" data-action="" className={ACTION_CLASS} onClick={close}>
+            <ActionBody Icon={FolderOpen} label="My creations" hint="All your pages" />
+          </Link>
+        </li>
+      </ul>
+    </Popover>
+  );
+}
+
+const ACTION_CLASS =
+  "pressable flex min-h-12 w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left text-foreground hover:bg-well focus-visible:bg-well focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent";
+
+function ActionBody({
+  Icon,
+  label,
+  hint,
+  disabled = false,
+}: {
+  Icon: LucideIcon;
+  label: string;
+  hint: ReactNode;
+  disabled?: boolean;
+}) {
+  return (
+    <>
+      <span
+        className={cn(
+          "flex size-10 shrink-0 items-center justify-center rounded-lg bg-well",
+          disabled ? "text-muted-foreground" : "text-foreground",
+        )}
+      >
+        <Icon className="size-5" aria-hidden strokeWidth={1.75} />
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className={cn("text-sm font-medium", disabled && "text-muted-foreground")}>{label}</span>
+        <span className="text-xs text-muted-foreground">{hint}</span>
+      </span>
+    </>
+  );
+}
+
+/** Listed even before the page is saved, so it's clear what's coming. */
+function DisabledAction({ Icon, label }: { Icon: LucideIcon; label: string }) {
+  return (
+    <button type="button" data-action="" aria-disabled="true" className={ACTION_CLASS}>
+      <ActionBody Icon={Icon} label={label} hint="Save the page first" disabled />
+    </button>
+  );
+}

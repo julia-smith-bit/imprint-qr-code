@@ -1,8 +1,29 @@
-import { useId, useMemo, useState, type ReactNode } from "react";
-import { ImagePlus, LayoutGrid, RotateCcw, Rows3, Sparkles, X } from "lucide-react";
+import { useId, useMemo, useState } from "react";
+import {
+  AlignCenter,
+  AlignLeft,
+  ImagePlus,
+  LayoutGrid,
+  RotateCcw,
+  Rows3,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { ThemeScope } from "@/components/page-theme";
 import { useResolvedTheme } from "@/components/page-theme-context";
-import { Segmented } from "@/components/stats/segmented";
+import { ChoiceTiles, type ChoiceOption } from "@/components/studio/choice-tiles";
+import { TILE_FOCUS, optionClass } from "@/components/studio/option-styles";
+import { FoldSection } from "@/components/studio/fold-section";
+import {
+  BannerHeightGlyph,
+  BlurGlyph,
+  CardGlyph,
+  CornersGlyph,
+  FadeGlyph,
+  LogoFrameGlyph,
+  PhotoDisplayGlyph,
+  TintGlyph,
+} from "@/components/studio/studio-glyphs";
 import { ThemeColorField } from "@/components/studio/color-field";
 import { NO_BANNER, imagePreview, type StyleDraft } from "@/components/studio/drafts";
 import { ImageInput, useImagePicker } from "@/components/studio/image-drop";
@@ -42,34 +63,34 @@ const PRESET_THEMES: Record<PresetId, ResolvedTheme> = Object.fromEntries(
   PRESET_LIST.map((preset) => [preset.id, resolveTheme({ v: 1, preset: preset.id })]),
 ) as Record<PresetId, ResolvedTheme>;
 
-const CORNER_OPTIONS: readonly { value: Corners; label: string }[] = [
-  { value: "sharp", label: "Sharp" },
-  { value: "soft", label: "Soft" },
-  { value: "round", label: "Round" },
+const CORNER_OPTIONS: readonly ChoiceOption<Corners>[] = [
+  { value: "sharp", label: "Sharp", icon: <CornersGlyph radius="sharp" /> },
+  { value: "soft", label: "Soft", icon: <CornersGlyph radius="soft" /> },
+  { value: "round", label: "Round", icon: <CornersGlyph radius="round" /> },
 ];
 
-const CARD_OPTIONS: readonly { value: CardStyle; label: string }[] = [
-  { value: "filled", label: "Filled" },
-  { value: "outline", label: "Outline" },
-  { value: "raised", label: "Raised" },
-  { value: "plain", label: "Plain" },
+const CARD_OPTIONS: readonly ChoiceOption<CardStyle>[] = [
+  { value: "filled", label: "Filled", icon: <CardGlyph style="filled" /> },
+  { value: "outline", label: "Outline", icon: <CardGlyph style="outline" /> },
+  { value: "raised", label: "Raised", icon: <CardGlyph style="raised" /> },
+  { value: "plain", label: "Plain", icon: <CardGlyph style="plain" /> },
 ];
 
-const ALIGN_OPTIONS: readonly { value: HeaderAlign; label: string }[] = [
-  { value: "center", label: "Center" },
-  { value: "left", label: "Left" },
+const ALIGN_OPTIONS: readonly ChoiceOption<HeaderAlign>[] = [
+  { value: "center", label: "Center", icon: <AlignCenter /> },
+  { value: "left", label: "Left", icon: <AlignLeft /> },
 ];
 
-const MEDIA_OPTIONS: readonly { value: HeaderMedia; label: string }[] = [
-  { value: "card", label: "Card" },
-  { value: "circle", label: "Circle" },
-  { value: "plain", label: "No frame" },
+const MEDIA_OPTIONS: readonly ChoiceOption<HeaderMedia>[] = [
+  { value: "card", label: "Card", icon: <LogoFrameGlyph frame="card" /> },
+  { value: "circle", label: "Circle", icon: <LogoFrameGlyph frame="circle" /> },
+  { value: "plain", label: "No frame", icon: <LogoFrameGlyph frame="plain" /> },
 ];
 
-const DISPLAY_OPTIONS: readonly { value: BannerDisplay; label: string }[] = [
-  { value: "banner", label: "Banner" },
-  { value: "page", label: "Whole page" },
-  { value: "framed", label: "Framed" },
+const DISPLAY_OPTIONS: readonly ChoiceOption<BannerDisplay>[] = [
+  { value: "banner", label: "Banner", icon: <PhotoDisplayGlyph display="banner" /> },
+  { value: "page", label: "Whole page", icon: <PhotoDisplayGlyph display="page" /> },
+  { value: "framed", label: "Framed", icon: <PhotoDisplayGlyph display="framed" /> },
 ];
 
 const DISPLAY_HINTS: Record<BannerDisplay, string> = {
@@ -78,26 +99,45 @@ const DISPLAY_HINTS: Record<BannerDisplay, string> = {
   framed: "Optional. A rounded photo above the title, inside the page column.",
 };
 
-const HEIGHT_OPTIONS: readonly { value: BannerHeight; label: string }[] = [
-  { value: "short", label: "Short" },
-  { value: "medium", label: "Medium" },
-  { value: "tall", label: "Tall" },
+const HEIGHT_OPTIONS: readonly ChoiceOption<BannerHeight>[] = [
+  { value: "short", label: "Short", icon: <BannerHeightGlyph height="short" /> },
+  { value: "medium", label: "Medium", icon: <BannerHeightGlyph height="medium" /> },
+  { value: "tall", label: "Tall", icon: <BannerHeightGlyph height="tall" /> },
 ];
 
-const FADE_OPTIONS: readonly { value: BannerFade; label: string }[] = [
-  { value: "soft", label: "Soft" },
-  { value: "crisp", label: "Crisp" },
+const FADE_OPTIONS: readonly ChoiceOption<BannerFade>[] = [
+  { value: "soft", label: "Soft", icon: <FadeGlyph fade="soft" /> },
+  { value: "crisp", label: "Crisp", icon: <FadeGlyph fade="crisp" /> },
 ];
 
-const TINT_OPTIONS: readonly { value: BannerTint; label: string }[] = [
-  { value: "light", label: "Light" },
-  { value: "strong", label: "Strong" },
+const TINT_OPTIONS: readonly ChoiceOption<BannerTint>[] = [
+  { value: "light", label: "Light", icon: <TintGlyph tint="light" /> },
+  { value: "strong", label: "Strong", icon: <TintGlyph tint="strong" /> },
 ];
 
-const BLUR_OPTIONS: readonly { value: "off" | "soft"; label: string }[] = [
-  { value: "off", label: "Off" },
-  { value: "soft", label: "Soft" },
+const BLUR_OPTIONS: readonly ChoiceOption<"off" | "soft">[] = [
+  { value: "off", label: "Off", icon: <BlurGlyph blur="off" /> },
+  { value: "soft", label: "Soft", icon: <BlurGlyph blur="soft" /> },
 ];
+
+const LAYOUT_OPTIONS: readonly ChoiceOption<PageLayout>[] = [
+  { value: "simple", label: "Simple", hint: "Label and address", icon: <Rows3 /> },
+  { value: "visual", label: "Visual", hint: "Cover image cards", icon: <LayoutGrid /> },
+];
+
+/** Names for the folded summaries. */
+const CORNER_NAMES: Record<Corners, string> = { sharp: "Sharp", soft: "Soft", round: "Round" };
+const CARD_NAMES: Record<CardStyle, string> = {
+  filled: "filled",
+  outline: "outlined",
+  raised: "raised",
+  plain: "plain",
+};
+const MEDIA_NAMES: Record<HeaderMedia, string> = {
+  card: "logo on a card",
+  circle: "logo in a circle",
+  plain: "logo without a frame",
+};
 
 const BACKDROP_LABELS: Record<Backdrop, string> = {
   solid: "Solid",
@@ -123,26 +163,18 @@ const ADJUSTED_NAMES: Record<keyof Palette, string> = {
   accent: "accent",
 };
 
-/** The studio's selected / unselected option look (Payload, Link cards…). */
-function optionClass(selected: boolean): string {
-  return cn(
-    "pressable cursor-pointer rounded-md border duration-quick ease-out",
-    selected
-      ? "border-foreground bg-card text-foreground"
-      : "border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground",
-  );
-}
-
-function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
-  const legendId = useId();
+/** Four tiny swatches: the page's colors, for the folded Colors section. */
+function PaletteSwatches({ palette }: { palette: Palette }) {
   return (
-    <fieldset className="flex flex-col gap-2" aria-labelledby={legendId}>
-      <legend id={legendId} className="pb-1 text-sm font-medium text-foreground">
-        {title}
-      </legend>
-      {children}
-      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
-    </fieldset>
+    <span className="inline-flex items-center gap-1" aria-hidden>
+      {COLOR_FIELDS.map(({ key }) => (
+        <span
+          key={key}
+          className="size-3 rounded-sm ring-1 ring-foreground/15"
+          style={{ backgroundColor: palette[key] }}
+        />
+      ))}
+    </span>
   );
 }
 
@@ -190,9 +222,16 @@ export function StyleFields({
     }));
   }
 
+  const font = FONT_PAIRS[theme.font.id];
+
   return (
-    <div className="flex flex-col gap-6">
-      <Section title="Theme" hint="Every theme keeps text readable. Change any part of it below.">
+    <div className="flex flex-col">
+      <FoldSection
+        id="style:theme"
+        title="Theme"
+        summary={customized ? `${preset.name}, customized` : preset.name}
+        hint="Every theme keeps text readable. Change any part of it below."
+      >
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Theme">
           {PRESET_LIST.map((item) => (
             <PresetOption
@@ -218,12 +257,14 @@ export function StyleFields({
             </button>
           </div>
         ) : null}
-      </Section>
+      </FoldSection>
 
       <ColorsSection theme={theme} logoSrc={logoSrc} setTheme={setTheme} />
 
-      <Section
+      <FoldSection
+        id="style:font"
         title="Font"
+        summary={font.name}
         hint="Titles and section headers change; reading text stays IBM Plex Sans."
       >
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Font">
@@ -235,6 +276,7 @@ export function StyleFields({
                 key={id}
                 className={cn(
                   optionClass(selected),
+                  TILE_FOCUS,
                   "flex min-h-16 flex-col justify-center gap-0.5 px-3 py-2",
                 )}
               >
@@ -262,63 +304,70 @@ export function StyleFields({
             );
           })}
         </div>
-      </Section>
+      </FoldSection>
 
-      <Section title="Shape">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5">
-            <p className="text-xs text-muted-foreground">Corners</p>
-            <Segmented
-              label="Corners"
-              value={theme.corners}
-              options={CORNER_OPTIONS}
-              onChange={(corners) => setTheme(() => ({ corners }))}
-              className="w-full"
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <p className="text-xs text-muted-foreground">Cards</p>
-            <Segmented
-              label="Cards"
-              value={theme.cards}
-              options={CARD_OPTIONS}
-              onChange={(cards) => setTheme(() => ({ cards }))}
-              className="w-full"
-            />
-          </div>
+      <FoldSection
+        id="style:shape"
+        title="Shape"
+        summary={`${CORNER_NAMES[theme.corners]} corners · ${CARD_NAMES[theme.cards]} cards`}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <ChoiceTiles
+            legend="Corners"
+            value={theme.corners}
+            options={CORNER_OPTIONS}
+            onChange={(corners) => setTheme(() => ({ corners }))}
+          />
+          <ChoiceTiles
+            legend="Cards"
+            value={theme.cards}
+            options={CARD_OPTIONS}
+            onChange={(cards) => setTheme(() => ({ cards }))}
+          />
         </div>
-      </Section>
+      </FoldSection>
 
       <BackdropSection theme={theme} settings={style.theme} setTheme={setTheme} />
 
-      <Section title="Header">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5">
-            <p className="text-xs text-muted-foreground">Alignment</p>
-            <Segmented
-              label="Header alignment"
-              value={theme.align}
-              options={ALIGN_OPTIONS}
-              onChange={(align) => setTheme(() => ({ align }))}
-              className="w-full"
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <p className="text-xs text-muted-foreground">Logo frame</p>
-            <Segmented
-              label="Logo frame"
-              value={theme.media}
-              options={MEDIA_OPTIONS}
-              onChange={(media) => setTheme(() => ({ media }))}
-              className="w-full"
-            />
-          </div>
+      <FoldSection
+        id="style:header"
+        title="Header"
+        summary={`${theme.align === "center" ? "Centered" : "Left aligned"} · ${MEDIA_NAMES[theme.media]}`}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <ChoiceTiles
+            legend="Alignment"
+            value={theme.align}
+            options={ALIGN_OPTIONS}
+            onChange={(align) => setTheme(() => ({ align }))}
+          />
+          <ChoiceTiles
+            legend="Logo frame"
+            value={theme.media}
+            options={MEDIA_OPTIONS}
+            onChange={(media) => setTheme(() => ({ media }))}
+          />
         </div>
-      </Section>
+      </FoldSection>
 
       <BannerSection style={style} onStyle={onStyle} />
 
-      {layout && onLayout ? <LinkViewSection layout={layout} onLayout={onLayout} /> : null}
+      {layout && onLayout ? (
+        <FoldSection
+          id="style:layout"
+          title="Link cards"
+          summary={layout === "visual" ? "Visual: cover image cards" : "Simple: label and address"}
+          hint="Visitors can switch views too. Covers are found automatically, or upload your own."
+        >
+          <ChoiceTiles
+            legend="Link cards"
+            hideLegend
+            value={layout}
+            options={LAYOUT_OPTIONS}
+            onChange={onLayout}
+          />
+        </FoldSection>
+      ) : null}
     </div>
   );
 }
@@ -338,7 +387,7 @@ function PresetOption({
 }) {
   const descriptionId = useId();
   return (
-    <label className={cn(optionClass(selected), "flex flex-col gap-2 p-2")}>
+    <label className={cn(optionClass(selected), TILE_FOCUS, "flex flex-col gap-2 p-2")}>
       <input
         type="radio"
         name="page-theme"
@@ -403,7 +452,17 @@ function ColorsSection({
   }
 
   return (
-    <Section title="Colors">
+    <FoldSection
+      id="style:colors"
+      title="Colors"
+      summary={
+        <span className="inline-flex items-center gap-2">
+          <PaletteSwatches palette={theme.palette} />
+          {theme.settings.palette ? "Your colors" : "From the theme"}
+          {theme.adjusted.length > 0 ? " · adjusted for readability" : ""}
+        </span>
+      }
+    >
       <div className="grid gap-3 sm:grid-cols-2">
         {COLOR_FIELDS.map(({ key, label }) => (
           <ThemeColorField
@@ -469,7 +528,7 @@ function ColorsSection({
           ))}
         </div>
       ) : null}
-    </Section>
+    </FoldSection>
   );
 }
 
@@ -519,8 +578,10 @@ function BackdropSection({
     [settings],
   );
   return (
-    <Section
+    <FoldSection
+      id="style:backdrop"
       title="Background"
+      summary={BACKDROP_LABELS[theme.backdrop]}
       hint="Patterns are drawn from your colors and fade when text needs it."
     >
       <div
@@ -533,7 +594,7 @@ function BackdropSection({
           return (
             <label
               key={option.backdrop}
-              className={cn(optionClass(selected), "flex flex-col gap-1 p-1.5")}
+              className={cn(optionClass(selected), TILE_FOCUS, "flex flex-col gap-1 p-1.5")}
             >
               <input
                 type="radio"
@@ -552,8 +613,18 @@ function BackdropSection({
           );
         })}
       </div>
-    </Section>
+    </FoldSection>
   );
+}
+
+/** "Banner, medium height", for the folded Page photo section. */
+function photoSummary(banner: StyleDraft["banner"], hasPhoto: boolean): string {
+  if (!hasPhoto) return "No photo";
+  if (banner.display === "page") {
+    return `Whole page, ${banner.tint} tint${banner.blur ? ", blurred" : ""}`;
+  }
+  if (banner.display === "framed") return "Framed above the title";
+  return `Banner, ${banner.height} height`;
 }
 
 function BannerSection({
@@ -602,7 +673,12 @@ function BannerSection({
     [banner.display, banner.tint, style.theme],
   );
   return (
-    <Section title="Page photo" hint={DISPLAY_HINTS[banner.display]}>
+    <FoldSection
+      id="style:photo"
+      title="Page photo"
+      summary={photoSummary(banner, Boolean(preview))}
+      hint={DISPLAY_HINTS[banner.display]}
+    >
       <ImageInput onFile={(file) => void pick(file)} label="Page photo" className="block">
         {({ dragging }) => (
           <span
@@ -643,69 +719,45 @@ function BannerSection({
       ) : null}
       {preview ? (
         <>
-          <div className="flex flex-col gap-1.5">
-            <p className="text-xs text-muted-foreground">Show it</p>
-            <Segmented
-              label="Show the photo"
-              value={banner.display}
-              options={DISPLAY_OPTIONS}
-              onChange={(display) => set({ display })}
-              className="w-full"
-            />
-          </div>
+          <ChoiceTiles
+            legend="Show it"
+            value={banner.display}
+            options={DISPLAY_OPTIONS}
+            onChange={(display) => set({ display })}
+          />
           {banner.display !== "page" ? (
             <FocusSlider value={banner.focus} onChange={(focus) => set({ focus })} />
           ) : null}
-          {banner.display !== "framed" ? (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {banner.display === "banner" ? (
-                <>
-                  <div className="flex flex-col gap-1.5">
-                    <p className="text-xs text-muted-foreground">Height</p>
-                    <Segmented
-                      label="Banner height"
-                      value={banner.height}
-                      options={HEIGHT_OPTIONS}
-                      onChange={(height) => set({ height })}
-                      className="w-full"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <p className="text-xs text-muted-foreground">Fade into the page</p>
-                    <Segmented
-                      label="Banner fade"
-                      value={banner.fade}
-                      options={FADE_OPTIONS}
-                      onChange={(fade) => set({ fade })}
-                      className="w-full"
-                    />
-                  </div>
-                </>
-              ) : null}
-              {banner.display === "page" ? (
-                <>
-                  <div className="flex flex-col gap-1.5">
-                    <p className="text-xs text-muted-foreground">Tint</p>
-                    <Segmented
-                      label="Photo tint"
-                      value={banner.tint}
-                      options={TINT_OPTIONS}
-                      onChange={(tint) => set({ tint })}
-                      className="w-full"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <p className="text-xs text-muted-foreground">Blur</p>
-                    <Segmented
-                      label="Photo blur"
-                      value={banner.blur ? "soft" : "off"}
-                      options={BLUR_OPTIONS}
-                      onChange={(blur) => set({ blur: blur === "soft" })}
-                      className="w-full"
-                    />
-                  </div>
-                </>
-              ) : null}
+          {banner.display === "banner" ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <ChoiceTiles
+                legend="Height"
+                value={banner.height}
+                options={HEIGHT_OPTIONS}
+                onChange={(height) => set({ height })}
+              />
+              <ChoiceTiles
+                legend="Fade into the page"
+                value={banner.fade}
+                options={FADE_OPTIONS}
+                onChange={(fade) => set({ fade })}
+              />
+            </div>
+          ) : null}
+          {banner.display === "page" ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <ChoiceTiles
+                legend="Tint"
+                value={banner.tint}
+                options={TINT_OPTIONS}
+                onChange={(tint) => set({ tint })}
+              />
+              <ChoiceTiles
+                legend="Blur"
+                value={banner.blur ? "soft" : "off"}
+                options={BLUR_OPTIONS}
+                onChange={(blur) => set({ blur: blur === "soft" })}
+              />
             </div>
           ) : null}
           {banner.display === "page" && scrim >= SCRIM_HIDES_PHOTO ? (
@@ -729,7 +781,7 @@ function BannerSection({
           {error}
         </p>
       ) : null}
-    </Section>
+    </FoldSection>
   );
 }
 
@@ -858,50 +910,4 @@ async function imageRatio(src: string): Promise<number | null> {
   } catch {
     return null;
   }
-}
-
-function LinkViewSection({
-  layout,
-  onLayout,
-}: {
-  layout: PageLayout;
-  onLayout: (layout: PageLayout) => void;
-}) {
-  return (
-    <Section
-      title="Link cards"
-      hint="Visitors can switch views too. Covers are found automatically, or upload your own."
-    >
-      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Link cards">
-        {(
-          [
-            { value: "simple", label: "Simple", hint: "Label and address", Icon: Rows3 },
-            { value: "visual", label: "Visual", hint: "Cover image cards", Icon: LayoutGrid },
-          ] as const
-        ).map(({ value, label, hint, Icon }) => {
-          const selected = layout === value;
-          return (
-            <label
-              key={value}
-              className={cn(optionClass(selected), "flex min-h-14 items-center gap-3 px-3 py-2")}
-            >
-              <input
-                type="radio"
-                name="link-layout"
-                value={value}
-                checked={selected}
-                onChange={() => onLayout(value)}
-                className="sr-only"
-              />
-              <Icon className="size-4 shrink-0" aria-hidden />
-              <span className="flex flex-col">
-                <span className="text-sm font-medium">{label}</span>
-                <span className="text-xs">{hint}</span>
-              </span>
-            </label>
-          );
-        })}
-      </div>
-    </Section>
-  );
 }

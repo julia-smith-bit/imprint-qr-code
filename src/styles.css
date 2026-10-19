@@ -174,6 +174,76 @@
     grid-area: preview;
   }
 
+  /* Room under the last field for the dock (StudioDock). */
+  .page-shell.studio-has-dock {
+    padding-bottom: calc(max(3rem, env(safe-area-inset-bottom)) + 6rem);
+  }
+
+  /*
+   * The studio dock (src/components/studio/studio-dock.tsx): a floating pill
+   * along the bottom, a full-width bar on phones. The wrapper lets clicks
+   * through; only the dock itself takes them.
+   */
+  .studio-dock-wrap {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 40;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+    padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
+    padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+    transition:
+      translate var(--duration-fast) var(--ease-out),
+      opacity var(--duration-fast) var(--ease-out);
+  }
+
+  .studio-dock-wrap[data-hidden] {
+    translate: 0 calc(100% + 1rem);
+    opacity: 0;
+  }
+
+  .studio-dock {
+    pointer-events: auto;
+    display: flex;
+    align-items: flex-end;
+    gap: 0.25rem;
+    padding: 0.375rem;
+    border-radius: var(--radius-xl);
+    background-color: color-mix(in oklab, var(--color-card) 94%, transparent);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    box-shadow: var(--shadow-border-hover);
+  }
+
+  .studio-dock-group {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.25rem;
+  }
+
+  .studio-dock-item {
+    display: flex;
+    min-width: 4.5rem;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.125rem;
+    padding: 0.125rem 0.5rem 0.5rem;
+    border-radius: 1.125rem;
+    transition-property: background-color, color, box-shadow;
+    transition-duration: var(--duration-quick);
+    transition-timing-function: var(--ease-out);
+  }
+
+  .studio-dock-divider {
+    align-self: stretch;
+    width: 1px;
+    margin: 0.625rem 0.125rem;
+    background-color: var(--color-border);
+  }
+
   .logo-well {
     display: flex;
     min-height: 4.75rem;
@@ -331,6 +401,46 @@
     grid-template-areas: "form preview";
     gap: 3rem;
   }
+
+  /* The dock centres under the form column, clear of the sticky preview. */
+  .studio-dock-wrap {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem);
+    column-gap: 3rem;
+    max-width: 64rem;
+    margin-inline: auto;
+  }
+
+  .studio-dock-wrap > .studio-dock {
+    grid-column: 1;
+    justify-self: center;
+  }
+}
+
+/* Phones: a bar along the bottom, four equal items. */
+@media (max-width: 639px) {
+  .studio-dock-wrap {
+    padding: 0;
+  }
+
+  .studio-dock {
+    width: 100%;
+    gap: 0.125rem;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    padding: 0.375rem max(0.5rem, env(safe-area-inset-right))
+      max(0.375rem, env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left));
+  }
+
+  .studio-dock-group {
+    flex: 3 1 0;
+    gap: 0.125rem;
+  }
+
+  .studio-dock-group > .studio-dock-item,
+  .studio-dock > .studio-dock-item {
+    min-width: 0;
+    flex: 1 1 0;
+  }
 }
 
 @keyframes rise-in {
@@ -354,6 +464,10 @@
   }
 
   .library-column {
+    transition: none;
+  }
+
+  .studio-dock-wrap {
     transition: none;
   }
 }

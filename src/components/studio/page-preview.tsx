@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Copy, ExternalLink, Link2, UserRound } from "lucide-react";
+import { Check, Copy, ExternalLink, Link2, Monitor, Smartphone, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Segmented } from "@/components/stats/segmented";
 import { ThemeScope } from "@/components/page-theme";
 import { useResolvedTheme } from "@/components/page-theme-context";
 import {
@@ -14,6 +13,7 @@ import {
   PageHeading,
   PublicPageFooter,
 } from "@/components/public-page";
+import { ChoiceTiles, type ChoiceOption } from "@/components/studio/choice-tiles";
 import { imagePreview, type ContactDraft, type LinksDraft } from "@/components/studio/drafts";
 import type { CreationKind } from "@/lib/creations";
 import { contactPreview, linksPreview } from "@/lib/page-preview";
@@ -25,9 +25,9 @@ import { contactPreview, linksPreview } from "@/lib/page-preview";
  */
 const PREVIEW_WIDTHS = { phone: 448, desktop: 1280 } as const;
 type PreviewSize = keyof typeof PREVIEW_WIDTHS;
-const SIZE_OPTIONS: readonly { value: PreviewSize; label: string }[] = [
-  { value: "phone", label: "Phone" },
-  { value: "desktop", label: "Desktop" },
+const SIZE_OPTIONS: readonly ChoiceOption<PreviewSize>[] = [
+  { value: "phone", label: "Phone", icon: <Smartphone /> },
+  { value: "desktop", label: "Desktop", icon: <Monitor /> },
 ];
 /** Stands in for a page photo that may not be stored yet (only its settings matter here). */
 const PREVIEW_IMAGE_ID = "previewphoto00000000";
@@ -241,12 +241,14 @@ export function PagePreviewCard({
         )}
       </div>
       {empty ? null : (
-        <Segmented
-          label="Preview size"
+        <ChoiceTiles
+          legend="Preview size"
+          hideLegend
+          size="sm"
           value={size}
           options={SIZE_OPTIONS}
           onChange={setSize}
-          className="mt-3 w-full"
+          className="mt-3"
         />
       )}
     </div>

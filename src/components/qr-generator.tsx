@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowDownToLine,
   Check,
   FileCode2,
   FolderOpen,
+  Globe,
   Link2,
   Palette,
   QrCode,
@@ -74,7 +75,13 @@ import { ColorField } from "@/components/studio/color-field";
 import { StyleFields } from "@/components/studio/style-fields";
 import { TemplatePicker } from "@/components/studio/template-picker";
 import type { Template } from "@/lib/templates";
-import { Segmented } from "@/components/stats/segmented";
+import { ChoiceTiles, type ChoiceOption } from "@/components/studio/choice-tiles";
+import { TILE_FOCUS, optionClass } from "@/components/studio/option-styles";
+import { FoldSection } from "@/components/studio/fold-section";
+import { cardFoldId, setFolds } from "@/components/studio/fold-store";
+import { StudioMotion } from "@/components/studio/motion-provider";
+import { StudioDock } from "@/components/studio/studio-dock";
+import { panelId, tabId, type FormTab } from "@/components/studio/studio-tabs";
 
 const DEFAULT_CONTENT = "https://example.com";
 const DEFAULT_FG = "#1A1814";
@@ -87,19 +94,16 @@ type Account = { username: string | null } | null | undefined;
 /** Pages (Link Hub, Contact) preview as the mark or as the page its link opens. */
 type PreviewTab = "qr" | "link";
 
-const PREVIEW_TABS: readonly { value: PreviewTab; label: string }[] = [
-  { value: "qr", label: "QR" },
-  { value: "link", label: "Link" },
+const PREVIEW_TABS: readonly ChoiceOption<PreviewTab>[] = [
+  { value: "qr", label: "QR", icon: <QrCode /> },
+  { value: "link", label: "Page", icon: <Globe /> },
 ];
 
-/** A page's editor: what it says, how it looks, and its QR code. */
-type FormTab = "content" | "style" | "qr";
-
-const FORM_TABS: readonly { value: FormTab; label: string }[] = [
-  { value: "content", label: "Content" },
-  { value: "style", label: "Style" },
-  { value: "qr", label: "QR code" },
-];
+/** Every card in a page opened from My creations starts folded, so its sections read at a glance. */
+function foldLoadedCards(draft: { items?: { key: string }[]; links?: { key: string }[]; socials: { key: string }[] }) {
+  const keys = [...(draft.items ?? []), ...(draft.links ?? []), ...draft.socials].map((row) => row.key);
+  setFolds(keys.map(cardFoldId), false);
+}
 
 /** Where scanned codes should land: the deployed site, never a dev host. */
 function publicOrigin(): string {
@@ -156,6 +160,8 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
   const bgHexId = useId();
   const statusId = useId();
   const contrastId = useId();
+  const dockId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const [kind, setKind] = useState<PayloadKind>("links");
   const [text, setText] = useState(DEFAULT_CONTENT);
@@ -235,6 +241,12 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     setFormTab(tab);
     if (tab === "style") setPreviewTab("link");
     if (tab === "qr") setPreviewTab("qr");
+    // Chosen from the dock far down a long tab: start the new one at its top.
+    const panel = panelRef.current;
+    if (panel && panel.getBoundingClientRect().top < 0) {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      panel.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+    }
   }
   const pageUrl =
     pageKind && pageId && origin ? `${origin}${creationPath(pageKind, pageId)}` : null;
@@ -273,6 +285,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
       .then((creation) => {
         if (cancelled) return;
         const loaded = draftsFromCreation(creation);
+        foldLoadedCards(loaded.draft);
         if (loaded.kind === "links") {
           setLinksGen((value) => value + 1);
           setLinksDraft(loaded.draft);
@@ -441,7 +454,13 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
       : null;
 
   return (
-    <div className="page-shell mx-auto flex w-full max-w-5xl flex-col gap-10 sm:gap-12">
+    <StudioMotion>
+    <div
+      className={cn(
+        "page-shell mx-auto flex w-full max-w-5xl flex-col gap-10 sm:gap-12",
+        pageKind && "studio-has-dock",
+      )}
+    >
       <header className="stagger-in flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
           <p className="text-xs font-medium uppercase tracking-mark text-muted-foreground">
@@ -546,16 +565,6 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
             </p>
           ) : null}
 
-          {pageKind ? (
-            <Segmented
-              label="Edit"
-              value={formTab}
-              options={FORM_TABS}
-              onChange={chooseFormTab}
-              className="w-full"
-            />
-          ) : null}
-
           {kind === "text" ? (
             <div className="flex flex-col gap-2">
               <div className="flex items-baseline justify-between gap-3">
@@ -586,17 +595,27 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
               error={sync.error}
               note={sync.note}
               pageUrl={pageUrl}
-              pageId={pageId}
               localOnly={pageUrl ? isLocalOrigin(pageUrl) : false}
               idleHint={
                 pageKind === "links"
                   ? "Add a label and address. The mark opens one page with every link."
                   : "Add a name. The mark opens a contact page with a Save contact button."
               }
-              onNewPage={startNewPage}
             />
           ) : null}
 
+          <div
+            ref={panelRef}
+            className="flex scroll-mt-4 flex-col gap-6 focus-visible:outline-none"
+            {...(pageKind
+              ? {
+                  role: "tabpanel",
+                  id: panelId(dockId),
+                  "aria-labelledby": tabId(dockId, formTab),
+                  tabIndex: -1,
+                }
+              : {})}
+          >
           {pageKind && formTab === "content" && !pageId ? (
             <TemplatePicker kind={pageKind} onPick={applyTemplate} />
           ) : null}
@@ -638,38 +657,46 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
           ) : null}
 
           {showQrSettings ? (
-          <>
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <p className="text-sm font-medium text-foreground">Colors</p>
-              <div className="flex flex-wrap gap-1">
-                {pageKind ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      applyFg(pageTheme.qr.fg);
-                      applyBg(pageTheme.qr.bg);
-                    }}
-                    className="h-9 px-2 text-muted-foreground"
-                    title="QR colors that match the page and still scan well"
-                  >
-                    <Palette />
-                    Use page colors
-                  </Button>
-                ) : null}
+          <div className="flex flex-col">
+          <FoldSection
+            id="qr:colors"
+            title="Colors"
+            summary={
+              <span className="inline-flex items-center gap-1.5">
+                <Swatch color={fg} />
+                <Swatch color={bg} />
+                {`${fg} on ${bg}`}
+              </span>
+            }
+            problem={lowContrast ? "Too little contrast to scan" : null}
+          >
+            <div className="flex flex-wrap gap-1">
+              {pageKind ? (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={swapColors}
+                  onClick={() => {
+                    applyFg(pageTheme.qr.fg);
+                    applyBg(pageTheme.qr.bg);
+                  }}
                   className="h-9 px-2 text-muted-foreground"
+                  title="QR colors that match the page and still scan well"
                 >
-                  <Shuffle />
-                  Swap
+                  <Palette />
+                  Use page colors
                 </Button>
-              </div>
+              ) : null}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={swapColors}
+                className="h-9 px-2 text-muted-foreground"
+              >
+                <Shuffle />
+                Swap
+              </Button>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -707,7 +734,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
                     aria-pressed={active}
                     aria-label={`${preset.name} colors, foreground ${preset.fg}, background ${preset.bg}`}
                     className={cn(
-                      "pressable inline-flex h-11 items-center gap-2 rounded-md border px-3 text-sm font-medium duration-quick ease-out",
+                      "pressable inline-flex h-11 items-center gap-2 rounded-md border px-3 text-sm font-medium duration-quick ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       active
                         ? "border-foreground bg-card text-foreground"
                         : "border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground",
@@ -734,11 +761,16 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
                 {ratio.toFixed(1)}:1). Scanners may fail.
               </p>
             ) : null}
-          </div>
+          </FoldSection>
 
-          <div className="flex flex-col gap-2">
+          <FoldSection
+            id="qr:size"
+            title="Size"
+            summary={`${size} px`}
+            hint="Pixel size for PNG. SVG stays sharp at any scale."
+          >
             <div className="flex items-baseline justify-between gap-3">
-              <Label id={sizeLabelId}>Size</Label>
+              <Label id={sizeLabelId}>PNG size</Label>
               <span className="text-sm tabular-nums text-muted-foreground">
                 {size} px
               </span>
@@ -755,65 +787,64 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
               aria-labelledby={sizeLabelId}
               aria-valuetext={`${size} pixels`}
             />
-            <p className="text-xs text-muted-foreground">
-              Pixel size for PNG. SVG stays sharp at any scale.
-            </p>
-          </div>
+          </FoldSection>
 
-          <fieldset className="flex flex-col gap-2">
-            <legend
-              id={eccLegendId}
-              className="text-sm font-medium text-foreground"
-            >
-              Error correction
-            </legend>
-            <div
-              className="grid grid-cols-2 gap-2 sm:grid-cols-4"
-              role="radiogroup"
-              aria-labelledby={eccLegendId}
-            >
-              {ERROR_LEVELS.map((option) => {
-                const selected = option.value === level;
-                return (
-                  <label
-                    key={option.value}
-                    className={cn(
-                      "pressable flex min-h-11 cursor-pointer flex-col justify-center rounded-md border px-3 py-2 duration-quick ease-out",
-                      selected
-                        ? "border-foreground bg-card text-foreground"
-                        : "border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="error-correction"
-                      value={option.value}
-                      checked={selected}
-                      onChange={() => setLevel(option.value)}
-                      className="sr-only"
-                    />
-                    <span className="text-sm font-medium">{option.label}</span>
-                    <span className="text-xs">{option.hint}</span>
-                  </label>
-                );
-              })}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Higher levels survive scratches and smudges, but hold less data.
-            </p>
-          </fieldset>
-          </>
+          <FoldSection
+            id="qr:level"
+            title="Error correction"
+            summary={`Level ${level} · ${ERROR_LEVELS.find((option) => option.value === level)?.hint ?? ""}`}
+            hint="Higher levels survive scratches and smudges, but hold less data."
+          >
+            <fieldset className="flex flex-col gap-2">
+              <legend id={eccLegendId} className="sr-only">
+                Error correction
+              </legend>
+              <div
+                className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+                role="radiogroup"
+                aria-labelledby={eccLegendId}
+              >
+                {ERROR_LEVELS.map((option) => {
+                  const selected = option.value === level;
+                  return (
+                    <label
+                      key={option.value}
+                      className={cn(
+                        optionClass(selected),
+                        TILE_FOCUS,
+                        "flex min-h-11 flex-col justify-center px-3 py-2",
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="error-correction"
+                        value={option.value}
+                        checked={selected}
+                        onChange={() => setLevel(option.value)}
+                        className="sr-only"
+                      />
+                      <span className="text-sm font-medium">{option.label}</span>
+                      <span className="text-xs">{option.hint}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+          </FoldSection>
+          </div>
           ) : null}
+          </div>
         </div>
 
         <aside className="studio-preview flex flex-col gap-4 lg:sticky lg:top-8">
           {pageKind ? (
-            <Segmented
-              label="Preview"
+            <ChoiceTiles
+              legend="Preview"
+              hideLegend
+              size="sm"
               value={previewTab}
               options={PREVIEW_TABS}
               onChange={setPreviewTab}
-              className="w-full"
             />
           ) : null}
 
@@ -884,7 +915,30 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
           )}
         </aside>
       </div>
+
+      {pageKind ? (
+        <StudioDock
+          baseId={dockId}
+          tab={formTab}
+          onTab={chooseFormTab}
+          pageUrl={pageUrl}
+          pageId={pageId}
+          status={sync.status}
+          onNewPage={startNewPage}
+        />
+      ) : null}
     </div>
+    </StudioMotion>
+  );
+}
+
+function Swatch({ color }: { color: string }) {
+  return (
+    <span
+      className="size-3 shrink-0 rounded-sm ring-1 ring-foreground/15"
+      style={{ backgroundColor: color }}
+      aria-hidden
+    />
   );
 }
 

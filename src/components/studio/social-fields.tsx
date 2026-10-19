@@ -1,7 +1,20 @@
-import { useId, type HTMLAttributes, type ReactNode } from "react";
-import { GripVertical, Plus, X } from "lucide-react";
+import { useEffect, useId, useRef, type HTMLAttributes, type ReactNode } from "react";
+import { GripVertical, PanelBottom, PanelTop, Plus, X } from "lucide-react";
 import { SocialIcon } from "@/components/social-icon";
-import { Segmented } from "@/components/stats/segmented";
+import { ChoiceTiles, type ChoiceOption } from "@/components/studio/choice-tiles";
+import {
+  CardFold,
+  CardFoldButton,
+  FoldAllButton,
+  FoldRegion,
+  FoldSection,
+} from "@/components/studio/fold-section";
+import {
+  problemsSummary,
+  socialProblem,
+  socialSummary,
+  socialsSummary,
+} from "@/lib/studio-summary";
 import { emptySocialRow, type SocialRow } from "@/components/studio/drafts";
 import { DropLine, MoveAnnouncer, PositionPicker } from "@/components/studio/position-picker";
 import { useDragReorder, useMoveFeedback } from "@/components/studio/use-drag-reorder";
@@ -19,9 +32,9 @@ import {
   socialName,
 } from "@/lib/socials";
 
-const POSITION_OPTIONS: readonly { value: SocialsPosition; label: string }[] = [
-  { value: "top", label: "Under the bio" },
-  { value: "bottom", label: "At the bottom" },
+const POSITION_OPTIONS: readonly ChoiceOption<SocialsPosition>[] = [
+  { value: "top", label: "Under the bio", icon: <PanelTop /> },
+  { value: "bottom", label: "At the bottom", icon: <PanelBottom /> },
 ];
 
 /** The same look as Input, for the platform picker. */
@@ -34,12 +47,15 @@ const SELECT_CLASS =
  * icon row links to an address Imprint builds from the platform.
  */
 export function SocialFields({
+  foldId,
   socials,
   onChange,
   max,
   position,
   onPosition,
 }: {
+  /** Its section, remembered open or folded: "links:socials", "contact:socials". */
+  foldId: string;
   socials: SocialRow[];
   onChange: (update: (socials: SocialRow[]) => SocialRow[]) => void;
   max: number;
@@ -47,8 +63,6 @@ export function SocialFields({
   position?: SocialsPosition;
   onPosition?: (position: SocialsPosition) => void;
 }) {
-  const legendId = useId();
-
   function update(key: string, patch: Partial<SocialRow>) {
     onChange((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   }
@@ -65,81 +79,104 @@ export function SocialFields({
   const describe = (row: SocialRow) =>
     `${socialName(row.platform)}${row.value.trim() ? `: ${shortLabel(row.value, 20)}` : ""}`;
 
+  /** A new profile opens with its username field focused. */
+  const focusKey = useRef<string | null>(null);
+  useEffect(() => {
+    const key = focusKey.current;
+    if (!key) return;
+    focusKey.current = null;
+    document.querySelector<HTMLElement>(`[data-social-value="${key}"]`)?.focus();
+  }, [socials]);
+
+  const problems = socials.filter((row) => socialProblem(row)).length;
+
   return (
-    <fieldset className="flex flex-col gap-3" aria-labelledby={legendId}>
-      <legend id={legendId} className="pb-1 text-sm font-medium text-foreground">
-        Social profiles <span className="font-normal text-muted-foreground">(optional)</span>
-      </legend>
+    <FoldSection
+      id={foldId}
+      title={
+        <>
+          Social profiles <span className="font-normal text-muted-foreground">(optional)</span>
+        </>
+      }
+      summary={socialsSummary(socials)}
+      problem={problemsSummary(problems)}
+      hint="Shown as a row of icons. Type a username or paste the profile's address."
+    >
       <MoveAnnouncer message={feedback.message} />
+      <FoldAllButton keys={socials.map((row) => row.key)} noun="profiles" />
       {socials.length > 0 ? (
         <ul className="flex flex-col gap-3" {...drag.listProps()}>
           {socials.map((row, index) => (
-            <SocialRowFields
-              key={row.key}
-              row={row}
-              index={index}
-              onUpdate={(patch) => update(row.key, patch)}
-              onRemove={() => onChange((rows) => rows.filter((item) => item.key !== row.key))}
-              rowProps={drag.rowProps(index)}
-              dimmed={drag.dragging === index}
-              dropLine={
-                <DropLine
-                  before={drag.dropBefore === index}
-                  after={drag.dropBefore === socials.length && index === socials.length - 1}
+            <CardFold key={row.key} id={row.key}>
+              {(fold) => (
+                <SocialRowFields
+                  row={row}
+                  index={index}
+                  fold={fold}
+                  onUpdate={(patch) => update(row.key, patch)}
+                  onRemove={() => onChange((rows) => rows.filter((item) => item.key !== row.key))}
+                  rowProps={drag.rowProps(index)}
+                  dimmed={drag.dragging === index}
+                  dropLine={
+                    <DropLine
+                      before={drag.dropBefore === index}
+                      after={drag.dropBefore === socials.length && index === socials.length - 1}
+                    />
+                  }
+                  grip={
+                    drag.enabled ? (
+                      <span
+                        {...drag.gripProps(index)}
+                        className="-ml-1 inline-flex size-7 shrink-0 cursor-grab items-center justify-center rounded-md text-muted-foreground hover:text-foreground active:cursor-grabbing"
+                        title="Drag to move"
+                        aria-hidden
+                      >
+                        <GripVertical className="size-4" />
+                      </span>
+                    ) : null
+                  }
+                  picker={
+                    socials.length > 1 ? (
+                      <PositionPicker
+                        name={`Profile ${index + 1}`}
+                        index={index}
+                        options={positionOptions(socials, index, describe)}
+                        onMove={(to) => moveTo(index, to)}
+                        focusToken={feedback.focusToken(row.key)}
+                      />
+                    ) : null
+                  }
                 />
-              }
-              grip={
-                drag.enabled ? (
-                  <span
-                    {...drag.gripProps(index)}
-                    className="-ml-1 inline-flex size-7 cursor-grab items-center justify-center rounded-md hover:text-foreground active:cursor-grabbing"
-                    title="Drag to move"
-                    aria-hidden
-                  >
-                    <GripVertical className="size-4" />
-                  </span>
-                ) : null
-              }
-              picker={
-                socials.length > 1 ? (
-                  <PositionPicker
-                    name={`Profile ${index + 1}`}
-                    index={index}
-                    options={positionOptions(socials, index, describe)}
-                    onMove={(to) => moveTo(index, to)}
-                    focusToken={feedback.focusToken(row.key)}
-                  />
-                ) : null
-              }
-            />
+              )}
+            </CardFold>
           ))}
         </ul>
       ) : null}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={socials.length >= max}
-          onClick={() => onChange((rows) => [...rows, emptySocialRow(nextPlatform(rows))])}
-        >
-          <Plus />
-          {socials.length >= max ? `Up to ${max} profiles` : "Add profile"}
-        </Button>
-        {position && onPosition && socials.length > 0 ? (
-          <Segmented
-            label="Where the icons go"
-            value={position}
-            options={POSITION_OPTIONS}
-            onChange={onPosition}
-            className="shrink-0"
-          />
-        ) : null}
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Shown as a row of icons. Type a username or paste the profile&apos;s address.
-      </p>
-    </fieldset>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="self-start"
+        disabled={socials.length >= max}
+        onClick={() => {
+          const row = emptySocialRow(nextPlatform(socials));
+          focusKey.current = row.key;
+          onChange((rows) => [...rows, row]);
+        }}
+      >
+        <Plus />
+        {socials.length >= max ? `Up to ${max} profiles` : "Add profile"}
+      </Button>
+      {position && onPosition && socials.length > 0 ? (
+        <ChoiceTiles
+          legend="Where the icons go"
+          value={position}
+          options={POSITION_OPTIONS}
+          onChange={onPosition}
+          className="sm:max-w-xs"
+        />
+      ) : null}
+    </FoldSection>
   );
 }
 
@@ -152,6 +189,7 @@ function nextPlatform(rows: SocialRow[]) {
 function SocialRowFields({
   row,
   index,
+  fold,
   onUpdate,
   onRemove,
   rowProps,
@@ -162,6 +200,7 @@ function SocialRowFields({
 }: {
   row: SocialRow;
   index: number;
+  fold: { open: boolean; toggle: () => void; regionId: string };
   onUpdate: (patch: Partial<SocialRow>) => void;
   onRemove: () => void;
   /** Drag and drop on the card (desktop only). */
@@ -189,17 +228,28 @@ function SocialRowFields({
     <li
       {...rowProps}
       className={cn(
-        "relative flex flex-col gap-2 rounded-lg border border-border bg-card p-3 transition-opacity duration-quick",
+        "relative flex flex-col rounded-lg border border-border bg-card p-3 transition-opacity duration-quick",
         dimmed && "opacity-50",
       )}
     >
       {dropLine}
-      <div className="flex items-center justify-between gap-3">
-        <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <div className="flex min-w-[10rem] flex-1 items-center gap-1">
           {grip}
-          <SocialIcon platform={row.platform} className="size-3.5" />
-          Profile {index + 1}
-        </p>
+          <CardFoldButton
+            open={fold.open}
+            onToggle={fold.toggle}
+            controls={fold.regionId}
+            name={
+              <>
+                <SocialIcon platform={row.platform} className="size-3.5" />
+                Profile {index + 1}
+              </>
+            }
+            summary={socialSummary(row)}
+            problem={socialProblem(row)}
+          />
+        </div>
         <div className="flex items-center gap-0.5">
           {picker}
           <button
@@ -213,6 +263,8 @@ function SocialRowFields({
           </button>
         </div>
       </div>
+      <FoldRegion id={fold.regionId} open={fold.open}>
+      <div className="flex flex-col gap-2 pt-2">
       <div className="grid gap-2 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
         <div className="flex flex-col gap-2">
           <Label htmlFor={platformId}>Platform</Label>
@@ -247,6 +299,7 @@ function SocialRowFields({
             inputMode={rule.kind === "email" ? "email" : rule.kind === "url" ? "url" : undefined}
             aria-invalid={invalid}
             aria-describedby={invalid ? hintId : undefined}
+            data-social-value={row.key}
           />
         </div>
       </div>
@@ -261,6 +314,8 @@ function SocialRowFields({
                 : "Use a normal web address."}
         </p>
       ) : null}
+      </div>
+      </FoldRegion>
     </li>
   );
 }

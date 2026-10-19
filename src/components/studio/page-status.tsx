@@ -1,16 +1,5 @@
 import { useId, useState } from "react";
-import { Link } from "@tanstack/react-router";
-import {
-  ChartColumn,
-  Check,
-  Copy,
-  Download,
-  ExternalLink,
-  FolderOpen,
-  KeyRound,
-  Plus,
-  ShieldCheck,
-} from "lucide-react";
+import { Check, Copy, Download, KeyRound, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SESSION_DAYS } from "@/lib/library";
 import { saveBlob } from "@/lib/qr-client";
@@ -180,25 +169,21 @@ export function PasscodeCallout({
   );
 }
 
+/** Whether the page is saved, and anything wrong with it. Its actions live in the dock. */
 export function PageStatus({
   status,
   error,
   note,
   pageUrl,
-  pageId = null,
   localOnly,
   idleHint,
-  onNewPage,
 }: {
   status: SyncStatus;
   error: string | null;
   note: string | null;
   pageUrl: string | null;
-  /** The saved page, for its Analytics link. */
-  pageId?: string | null;
   localOnly: boolean;
   idleHint: string;
-  onNewPage: () => void;
 }) {
   return (
     <div className="flex flex-col gap-1">
@@ -221,34 +206,6 @@ export function PageStatus({
           once Imprint is deployed.
         </p>
       ) : null}
-      <div className="mt-2 grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
-        {pageUrl ? (
-          <Button asChild variant="outline" size="sm">
-            <a href={pageUrl} target="_blank" rel="noopener noreferrer">
-              <ExternalLink />
-              Open page
-            </a>
-          </Button>
-        ) : null}
-        {pageUrl && pageId ? (
-          <Button asChild variant="outline" size="sm">
-            <Link to="/library" search={{ stats: pageId }}>
-              <ChartColumn />
-              Analytics
-            </Link>
-          </Button>
-        ) : null}
-        <Button type="button" variant="outline" size="sm" onClick={onNewPage}>
-          <Plus />
-          Start new page
-        </Button>
-        <Button asChild variant="outline" size="sm">
-          <Link to="/library">
-            <FolderOpen />
-            My creations
-          </Link>
-        </Button>
-      </div>
       <p className="text-xs text-muted-foreground">
         Anyone who scans the code can see this page. Your passcode lets you
         edit or delete it later.

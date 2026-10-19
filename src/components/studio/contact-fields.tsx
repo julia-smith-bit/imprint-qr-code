@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { GripVertical, Plus, X } from "lucide-react";
 import { DropLine, MoveAnnouncer, PositionPicker } from "@/components/studio/position-picker";
 import { useDragReorder, useMoveFeedback } from "@/components/studio/use-drag-reorder";
@@ -36,6 +36,14 @@ import {
 } from "@/components/studio/drafts";
 import { LogoDrop } from "@/components/studio/image-drop";
 import { SocialFields } from "@/components/studio/social-fields";
+import {
+  CardFold,
+  CardFoldButton,
+  FoldAllButton,
+  FoldRegion,
+  FoldSection,
+} from "@/components/studio/fold-section";
+import { linkProblem, linkSummary, problemsSummary } from "@/lib/studio-summary";
 
 /** The studio offers what the free plan allows (the server checks again). */
 const LIMITS = FREE_ENTITLEMENTS;
@@ -70,8 +78,28 @@ export function ContactFields({
     onChange((current) => ({ ...current, [key]: value }));
   }
 
+  const hasPhoto = Boolean(imagePreview(draft.photo));
+  const hasLogo = Boolean(imagePreview(draft.logo));
+  const about = [draft.name, draft.jobTitle, draft.org].map((part) => part.trim()).filter(Boolean);
+  const phones = draft.phones.filter((row) => row.value.trim()).length;
+  const emails = draft.emails.filter((row) => row.value.trim()).length;
+  const reach = [
+    phones ? `${phones} ${phones === 1 ? "phone" : "phones"}` : null,
+    emails ? `${emails} ${emails === 1 ? "email" : "emails"}` : null,
+  ].filter(Boolean);
+  const hasAddress = Boolean(draft.address.trim());
+  const hasNote = Boolean(draft.note.trim());
+
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className="flex flex-col">
+      <FoldSection
+        id="contact:images"
+        title="Photo & logo"
+        summary={
+          hasPhoto && hasLogo ? "Photo and logo" : hasPhoto ? "Photo" : hasLogo ? "Logo" : "None yet"
+        }
+      >
+      <div className="grid gap-4 sm:grid-cols-2">
       <LogoDrop
         label="Photo"
         noun="photo"
@@ -87,6 +115,15 @@ export function ContactFields({
         limits={LOGO_UPLOAD}
         onChange={(upload) => set("logo", upload ? { id: null, upload } : NO_IMAGE)}
       />
+      </div>
+      </FoldSection>
+
+      <FoldSection
+        id="contact:about"
+        title="About"
+        summary={about.length ? shortLabel(about.join(" · "), 48) : "Add a name"}
+      >
+      <div className="grid gap-4 sm:grid-cols-2">
       <div className="flex flex-col gap-2 sm:col-span-2">
         <Label htmlFor={nameId}>Name</Label>
         <Input
@@ -147,7 +184,14 @@ export function ContactFields({
           autoCapitalize="off"
         />
       </div>
+      </div>
+      </FoldSection>
 
+      <FoldSection
+        id="contact:reach"
+        title="Phones & emails"
+        summary={reach.length ? reach.join(" · ") : "None yet"}
+      >
       <TypedRows
         title="Phone"
         rows={draft.phones}
@@ -200,8 +244,22 @@ export function ContactFields({
           }))
         }
       />
+      </FoldSection>
 
-      <div className="flex flex-col gap-2 sm:col-span-2">
+      <FoldSection
+        id="contact:more"
+        title="Address & note"
+        summary={
+          hasAddress && hasNote
+            ? "Address and note"
+            : hasAddress
+              ? "Address"
+              : hasNote
+                ? "Note"
+                : "None yet"
+        }
+      >
+      <div className="flex flex-col gap-2">
         <Label htmlFor={addressId}>
           Address <span className="font-normal text-muted-foreground">(optional)</span>
         </Label>
@@ -220,7 +278,7 @@ export function ContactFields({
         </p>
       </div>
 
-      <div className="flex flex-col gap-2 sm:col-span-2">
+      <div className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-3">
           <Label htmlFor={noteId}>
             Note <span className="font-normal text-muted-foreground">(optional)</span>
@@ -240,26 +298,25 @@ export function ContactFields({
         />
       </div>
 
-      <div className="sm:col-span-2">
-        <ExtraLinks
-          rows={draft.links}
-          onChange={(update) =>
-            onChange((current) => ({ ...current, links: update(current.links) }))
-          }
-        />
-      </div>
+      </FoldSection>
 
-      <div className="sm:col-span-2">
-        <SocialFields
-          socials={draft.socials}
-          onChange={(update) =>
-            onChange((current) => ({ ...current, socials: update(current.socials) }))
-          }
-          max={LIMITS.maxSocials}
-        />
-      </div>
+      <ExtraLinks
+        rows={draft.links}
+        onChange={(update) =>
+          onChange((current) => ({ ...current, links: update(current.links) }))
+        }
+      />
 
-      <p className="text-xs text-muted-foreground sm:col-span-2">
+      <SocialFields
+        foldId="contact:socials"
+        socials={draft.socials}
+        onChange={(update) =>
+          onChange((current) => ({ ...current, socials: update(current.socials) }))
+        }
+        max={LIMITS.maxSocials}
+      />
+
+      <p className="border-t border-border pt-4 text-xs text-muted-foreground">
         The code opens a contact page with a Save contact button. Anyone who scans it can see these
         details.
       </p>
@@ -294,7 +351,7 @@ function TypedRows({
   const baseId = useId();
   const noun = title === "Phone" ? "phone" : "email";
   return (
-    <div className="flex flex-col gap-3 sm:col-span-2">
+    <div className="flex flex-col gap-3">
       {rows.map((row, index) => {
         // The first field keeps the plain label ("Phone"), as before lists existed.
         const name = index === 0 ? title : `${title} ${index + 1}`;
@@ -387,95 +444,128 @@ function ExtraLinks({
   }
   const drag = useDragReorder(rows.length, moveTo);
   const describe = (row: ContactLinkRow) => shortLabel(row.label) || "(no label yet)";
+
+  /** A new link opens with its label field focused. */
+  const focusKey = useRef<string | null>(null);
+  useEffect(() => {
+    const key = focusKey.current;
+    if (!key) return;
+    focusKey.current = null;
+    document.getElementById(`${legendId}-label-${key}`)?.focus();
+  }, [rows, legendId]);
+
+  const filled = rows.filter((row) => row.label.trim() || row.url.trim()).length;
+  const problems = rows.filter((row) => linkProblem(row)).length;
+
   return (
-    <fieldset className="flex flex-col gap-3" aria-labelledby={legendId}>
-      <legend id={legendId} className="pb-1 text-sm font-medium text-foreground">
-        Extra links <span className="font-normal text-muted-foreground">(optional)</span>
-      </legend>
+    <FoldSection
+      id="contact:links"
+      title={
+        <>
+          Extra links <span className="font-normal text-muted-foreground">(optional)</span>
+        </>
+      }
+      summary={filled ? `${filled} ${filled === 1 ? "link" : "links"}` : "None yet"}
+      problem={problemsSummary(problems)}
+    >
       <MoveAnnouncer message={feedback.message} />
+      <FoldAllButton keys={rows.map((row) => row.key)} noun="links" />
       {rows.length > 0 ? (
         <div className="flex flex-col gap-3" {...drag.listProps()}>
           {rows.map((row, index) => {
             const labelId = `${legendId}-label-${row.key}`;
             const urlId = `${legendId}-url-${row.key}`;
+            const name = `Extra link ${index + 1}`;
             return (
-              <div
-                key={row.key}
-                {...drag.rowProps(index)}
-                className={cn(
-                  "relative flex flex-col gap-2 rounded-lg border border-border bg-card p-3 transition-opacity duration-quick",
-                  drag.dragging === index && "opacity-50",
+              <CardFold key={row.key} id={row.key}>
+                {(fold) => (
+                  <div
+                    {...drag.rowProps(index)}
+                    className={cn(
+                      "relative flex flex-col rounded-lg border border-border bg-card p-3 transition-opacity duration-quick",
+                      drag.dragging === index && "opacity-50",
+                    )}
+                  >
+                    <DropLine
+                      before={drag.dropBefore === index}
+                      after={drag.dropBefore === rows.length && index === rows.length - 1}
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                      <div className="flex min-w-[10rem] flex-1 items-center gap-1">
+                        {drag.enabled ? (
+                          <span
+                            {...drag.gripProps(index)}
+                            className="-ml-1 inline-flex size-7 shrink-0 cursor-grab items-center justify-center rounded-md text-muted-foreground hover:text-foreground active:cursor-grabbing"
+                            title="Drag to move"
+                            aria-hidden
+                          >
+                            <GripVertical className="size-4" />
+                          </span>
+                        ) : null}
+                        <CardFoldButton
+                          open={fold.open}
+                          onToggle={fold.toggle}
+                          controls={fold.regionId}
+                          name={name}
+                          summary={linkSummary(row)}
+                          problem={linkProblem(row)}
+                        />
+                      </div>
+                      <div className="flex items-center gap-0.5">
+                        {rows.length > 1 ? (
+                          <PositionPicker
+                            name={name}
+                            index={index}
+                            options={positionOptions(rows, index, describe)}
+                            onMove={(to) => moveTo(index, to)}
+                            focusToken={feedback.focusToken(row.key)}
+                          />
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onChange((current) => current.filter((item) => item.key !== row.key))
+                          }
+                          className="pressable inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
+                          aria-label={`Remove ${name.toLowerCase()}`}
+                        >
+                          <X className="size-4" aria-hidden />
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                    <FoldRegion id={fold.regionId} open={fold.open}>
+                      <div className="grid gap-2 pt-2 sm:grid-cols-2">
+                        <div className="flex flex-col gap-2">
+                          <Label htmlFor={labelId}>Label</Label>
+                          <Input
+                            id={labelId}
+                            value={row.label}
+                            maxLength={LABEL_MAX}
+                            onChange={(event) => update(row.key, { label: event.target.value })}
+                            placeholder={row.hint?.label ?? "Book a call"}
+                            autoComplete="off"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-2">
+                          <Label htmlFor={urlId}>Address</Label>
+                          <Input
+                            id={urlId}
+                            value={row.url}
+                            maxLength={URL_MAX}
+                            onChange={(event) => update(row.key, { url: event.target.value })}
+                            placeholder={row.hint?.url ?? "example.com/book"}
+                            inputMode="url"
+                            autoComplete="off"
+                            spellCheck={false}
+                            autoCapitalize="off"
+                          />
+                        </div>
+                      </div>
+                    </FoldRegion>
+                  </div>
                 )}
-              >
-                <DropLine
-                  before={drag.dropBefore === index}
-                  after={drag.dropBefore === rows.length && index === rows.length - 1}
-                />
-                <div className="flex items-center justify-between gap-3">
-                  <p className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
-                    {drag.enabled ? (
-                      <span
-                        {...drag.gripProps(index)}
-                        className="-ml-1 inline-flex size-7 cursor-grab items-center justify-center rounded-md hover:text-foreground active:cursor-grabbing"
-                        title="Drag to move"
-                        aria-hidden
-                      >
-                        <GripVertical className="size-4" />
-                      </span>
-                    ) : null}
-                    Extra link {index + 1}
-                  </p>
-                  <div className="flex items-center gap-0.5">
-                    {rows.length > 1 ? (
-                      <PositionPicker
-                        name={`Extra link ${index + 1}`}
-                        index={index}
-                        options={positionOptions(rows, index, describe)}
-                        onMove={(to) => moveTo(index, to)}
-                        focusToken={feedback.focusToken(row.key)}
-                      />
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChange((current) => current.filter((item) => item.key !== row.key))
-                      }
-                      className="pressable inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
-                      aria-label={`Remove extra link ${index + 1}`}
-                    >
-                      <X className="size-4" aria-hidden />
-                      Remove
-                    </button>
-                  </div>
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <div className="flex flex-col gap-2">
-                    <Label htmlFor={labelId}>Label</Label>
-                    <Input
-                      id={labelId}
-                      value={row.label}
-                      maxLength={LABEL_MAX}
-                      onChange={(event) => update(row.key, { label: event.target.value })}
-                      placeholder={row.hint?.label ?? "Book a call"}
-                      autoComplete="off"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-2">
-                    <Label htmlFor={urlId}>Address</Label>
-                    <Input
-                      id={urlId}
-                      value={row.url}
-                      maxLength={URL_MAX}
-                      onChange={(event) => update(row.key, { url: event.target.value })}
-                      placeholder={row.hint?.url ?? "example.com/book"}
-                      inputMode="url"
-                      autoComplete="off"
-                      spellCheck={false}
-                      autoCapitalize="off"
-                    />
-                  </div>
-                </div>
-              </div>
+              </CardFold>
             );
           })}
         </div>
@@ -486,11 +576,16 @@ function ExtraLinks({
         size="sm"
         className="self-start"
         disabled={rows.length >= max}
-        onClick={() => onChange((current) => [...current, emptyContactLinkRow()])}
+        onClick={() => {
+          const row = emptyContactLinkRow();
+          focusKey.current = row.key;
+          onChange((current) => [...current, row]);
+        }}
       >
         <Plus />
         {rows.length >= max ? `Up to ${max} extra links` : "Add extra link"}
       </Button>
-    </fieldset>
+    </FoldSection>
   );
 }
+
