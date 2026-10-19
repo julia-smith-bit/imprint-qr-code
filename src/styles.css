@@ -157,10 +157,21 @@
     padding-right: max(1rem, env(safe-area-inset-right));
   }
 
+  /*
+   * The studio never gets wider than the screen: its column is capped at the
+   * available width (an auto column would grow to fit the widest unbreakable
+   * thing inside, and phones then zoom the whole page out), and anything that
+   * still sticks out is clipped rather than widening the page.
+   */
+  .studio-shell {
+    overflow-x: clip;
+  }
+
   .studio-grid {
     display: grid;
     align-items: start;
     gap: 2rem;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       "preview"
       "form";
@@ -168,10 +179,12 @@
 
   .studio-form {
     grid-area: form;
+    min-width: 0;
   }
 
   .studio-preview {
     grid-area: preview;
+    min-width: 0;
   }
 
   /* Room under the last field for the dock (StudioDock). */
@@ -204,9 +217,11 @@
     opacity: 0;
   }
 
+  /* A fixed height: a hovered icon rises out of the dock instead of stretching it. */
   .studio-dock {
     pointer-events: auto;
     display: flex;
+    height: 4.5rem;
     align-items: flex-end;
     gap: 0.25rem;
     padding: 0.375rem;
@@ -219,6 +234,7 @@
 
   .studio-dock-group {
     display: flex;
+    height: 100%;
     align-items: flex-end;
     gap: 0.25rem;
   }
@@ -229,12 +245,31 @@
     flex-direction: column;
     align-items: center;
     justify-content: flex-end;
-    gap: 0.125rem;
-    padding: 0.125rem 0.5rem 0.5rem;
-    border-radius: 1.125rem;
-    transition-property: background-color, color, box-shadow;
+    gap: 0.25rem;
+    padding: 0 0.375rem 0.25rem;
+    border-radius: var(--radius-lg);
+    transition-property: color, box-shadow;
     transition-duration: var(--duration-quick);
     transition-timing-function: var(--ease-out);
+  }
+
+  /* Each icon sits in its own bubble; the chosen tab fills it. */
+  .studio-dock-bubble {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background-color: var(--color-well);
+    transition: background-color var(--duration-quick) var(--ease-out);
+  }
+
+  .studio-dock-item[data-active] .studio-dock-bubble {
+    background-color: var(--color-foreground);
+    color: var(--color-background);
+  }
+
+  .studio-dock-item[aria-expanded="true"] .studio-dock-bubble {
+    background-color: color-mix(in oklab, var(--color-foreground) 16%, var(--color-well));
   }
 
   .studio-dock-divider {
@@ -383,6 +418,16 @@
   }
 }
 
+/* iOS zooms the page in when a field under 16px is tapped, and stays zoomed.
+   Studio fields read at 16px there (only on iOS; elsewhere they keep 14px). */
+@supports (-webkit-touch-callout: none) {
+  .studio-shell input,
+  .studio-shell textarea,
+  .studio-shell select {
+    font-size: max(16px, 1em);
+  }
+}
+
 /* My creations makes room for the Analytics side panel (560px) on wide
    screens: the column re-centres in the space left of the panel. */
 .library-column {
@@ -417,18 +462,17 @@
   }
 }
 
-/* Phones: a bar along the bottom, four equal items. */
+/* Phones: the same floating dock, full width with a margin all round, four equal items. */
 @media (max-width: 639px) {
   .studio-dock-wrap {
-    padding: 0;
+    padding-inline: max(0.75rem, env(safe-area-inset-left)) max(0.75rem, env(safe-area-inset-right));
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
   }
 
   .studio-dock {
     width: 100%;
     gap: 0.125rem;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    padding: 0.375rem max(0.5rem, env(safe-area-inset-right))
-      max(0.375rem, env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left));
+    padding: 0.375rem 0.25rem;
   }
 
   .studio-dock-group {

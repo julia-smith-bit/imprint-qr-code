@@ -101,10 +101,13 @@ export function FoldSection({
           aria-describedby={open ? undefined : summaryId}
           className="group flex min-h-12 w-full items-center justify-between gap-3 rounded-md py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
-          <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span>{title}</span>
             {!open && (summary || problem) ? (
-              <span id={summaryId} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span
+                id={summaryId}
+                className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 [contain:inline-size]"
+              >
                 {summary ? (
                   <span className="text-xs font-normal text-muted-foreground">{summary}</span>
                 ) : null}
@@ -176,12 +179,16 @@ export function CardFoldButton({
         )}
         aria-hidden
       />
-      <span className="flex min-w-0 flex-col">
+      <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground group-hover:text-foreground">
           {name}
         </span>
         {!open ? (
-          <span id={summaryId} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          // Sized by the card, never by its own text: a long label can't widen the page.
+          <span
+            id={summaryId}
+            className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 [contain:inline-size]"
+          >
             <span className="min-w-0 truncate text-sm text-foreground">{summary}</span>
             {problem ? <FoldProblem>{problem}</FoldProblem> : null}
           </span>

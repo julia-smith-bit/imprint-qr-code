@@ -457,7 +457,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     <StudioMotion>
     <div
       className={cn(
-        "page-shell mx-auto flex w-full max-w-5xl flex-col gap-10 sm:gap-12",
+        "page-shell studio-shell mx-auto flex w-full max-w-5xl flex-col gap-10 sm:gap-12",
         pageKind && "studio-has-dock",
       )}
     >

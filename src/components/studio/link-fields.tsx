@@ -267,7 +267,7 @@ export function LinkFields({
                           problem={itemProblem(row)}
                         />
                       </div>
-                      <div className="flex items-center gap-0.5">
+                      <div className="flex flex-wrap items-center justify-end gap-0.5">
                         <PositionPicker
                           name={name}
                           index={index}

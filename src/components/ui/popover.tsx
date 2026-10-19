@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactNode, RefObject } from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { AnimatePresence, m } from "motion/react";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,7 @@ export function Popover({
   open,
   onOpenChange,
   trigger,
+  anchor,
   children,
   className,
   side = "top",
@@ -22,6 +23,8 @@ export function Popover({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   trigger: ReactNode;
+  /** Positions against this element instead of the trigger (a trigger that changes size would drag the popover along). */
+  anchor?: RefObject<HTMLElement | null>;
   children: ReactNode;
   className?: string;
 } & Pick<
@@ -30,6 +33,7 @@ export function Popover({
 >) {
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      {anchor ? <PopoverPrimitive.Anchor virtualRef={anchor as RefObject<HTMLElement>} /> : null}
       <PopoverPrimitive.Trigger asChild>{trigger}</PopoverPrimitive.Trigger>
       <AnimatePresence>
         {open ? (

@@ -7,6 +7,7 @@ import {
   type ComponentProps,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -112,6 +113,14 @@ export function StudioDock({
   const magnify = useMedia("(hover: hover) and (pointer: fine) and (min-width: 640px)") && !reduced;
   const typing = useTypingOnTouch();
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const navRef = useRef<HTMLElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  /** While the actions are open the icons hold still, so the popover above them does too. */
+  function openMenu(open: boolean) {
+    setMenuOpen(open);
+    if (open) mouseX.set(Infinity);
+  }
 
   // Fields reached with Tab scroll clear of the dock.
   useEffect(() => {
@@ -149,10 +158,11 @@ export function StudioDock({
   return (
     <div className="studio-dock-wrap" data-hidden={typing ? "" : undefined} inert={typing}>
       <nav
+        ref={navRef}
         aria-label="Studio"
         className="studio-dock"
         onMouseMove={(event) => {
-          if (magnify) mouseX.set(event.clientX);
+          if (magnify && !menuOpen) mouseX.set(event.clientX);
         }}
         onMouseLeave={() => mouseX.set(Infinity)}
       >
@@ -182,6 +192,9 @@ export function StudioDock({
         </div>
         <span aria-hidden className="studio-dock-divider" />
         <ActionsMenu
+          anchor={navRef}
+          open={menuOpen}
+          onOpenChange={openMenu}
           mouseX={mouseX}
           pageUrl={pageUrl}
           pageId={pageId}
@@ -212,9 +225,10 @@ function DockItem({
     const rect = box.current?.getBoundingClientRect();
     return rect && Number.isFinite(x) ? x - (rect.left + rect.width / 2) : Infinity;
   });
-  const spring = { mass: 0.1, stiffness: 160, damping: 13 };
-  const boxSize = useSpring(useTransform(distance, [-120, 0, 120], [40, 54, 40]), spring);
-  const iconSize = useSpring(useTransform(distance, [-120, 0, 120], [24, 30, 24]), spring);
+  // The Aceternity springs: the nearest icon rises out of the fixed-height dock.
+  const spring = { mass: 0.1, stiffness: 150, damping: 12 };
+  const boxSize = useSpring(useTransform(distance, [-140, 0, 140], [40, 56, 40]), spring);
+  const iconSize = useSpring(useTransform(distance, [-140, 0, 140], [22, 30, 22]), spring);
   return (
     <button
       ref={ref}
@@ -223,16 +237,16 @@ function DockItem({
       data-active={active ? "" : undefined}
       className={cn(
         "studio-dock-item focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card",
-        active ? "bg-foreground text-background" : "text-muted-foreground hover:bg-well hover:text-foreground",
+        active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
         className,
       )}
     >
-      <m.span ref={box} style={{ width: boxSize, height: boxSize }} className="flex items-center justify-center">
+      <m.span ref={box} style={{ width: boxSize, height: boxSize }} className="studio-dock-bubble">
         <m.span style={{ width: iconSize, height: iconSize }} className="flex [&_svg]:size-full">
           <Icon aria-hidden strokeWidth={1.75} />
         </m.span>
       </m.span>
-      <span className="text-xs font-medium leading-none">{label}</span>
+      <span className={cn("text-xs leading-none", active ? "font-semibold" : "font-medium")}>{label}</span>
     </button>
   );
 }
@@ -245,23 +259,29 @@ function statusLine(status: SyncStatus, saved: boolean): string {
 
 /** Actions for the page, in a popover above the dock. */
 function ActionsMenu({
+  anchor,
+  open,
+  onOpenChange,
   mouseX,
   pageUrl,
   pageId,
   status,
   onNewPage,
 }: {
+  /** The dock: the popover sits above it, not above the (growing) Actions icon. */
+  anchor: RefObject<HTMLElement | null>;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   mouseX: MotionValue<number>;
   pageUrl: string | null;
   pageId: string | null;
   status: SyncStatus;
   onNewPage: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const titleId = useId();
   const listRef = useRef<HTMLUListElement>(null);
   const saved = Boolean(pageUrl);
-  const close = () => setOpen(false);
+  const close = () => onOpenChange(false);
 
   /** Up / Down / Home / End move between the actions, like a menu. */
   function onListKey(event: KeyboardEvent<HTMLUListElement>) {
@@ -285,7 +305,9 @@ function ActionsMenu({
   return (
     <Popover
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={onOpenChange}
+      anchor={anchor}
+      align="end"
       aria-labelledby={titleId}
       // Radix skips links when it picks the first focus; start on the first action instead.
       onOpenAutoFocus={(event) => {
@@ -298,8 +320,8 @@ function ActionsMenu({
           Icon={CircleEllipsis}
           label="Actions"
           active={false}
-          // Open, it reads as pressed, not as a fourth selected tab.
-          className={open ? "bg-well text-foreground" : undefined}
+          // Open, it reads as pressed (aria-expanded), not as a fourth selected tab.
+          className={open ? "text-foreground" : undefined}
         />
       }
     >
