@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
+import type { EmailStatus } from "@/lib/account-email";
+import type { SecurityState } from "@/lib/account-security";
 import { CREATION_ID_LENGTH, randomId } from "@/lib/creations";
-import { generatePasscode, normalizePasscode, passcodeHash } from "@/lib/library";
+import { generatePasscode, normalizePasscode, passcodeHmac } from "@/lib/library";
 import { DB_LIMITS } from "@/lib/rate-limit";
 import { normalizeUsername, usernameProblem } from "@/lib/username";
 
@@ -17,6 +19,18 @@ async function guard() {
 
 async function sessions() {
   return import("@/lib/session.server");
+}
+
+async function security() {
+  return import("@/lib/account-security");
+}
+
+async function securityEvents() {
+  return import("@/lib/security-events.server");
+}
+
+async function secrets() {
+  return import("@/lib/secrets.server");
 }
 
 const SLOW_DOWN = "Too many tries. Wait a while and try again.";
@@ -86,14 +100,15 @@ export const createAccount = createServerFn({ method: "POST" })
     );
 
     const sql = await db();
+    const pepper = (await secrets()).passcodePepper();
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const passcode = generatePasscode();
       const libraryId = randomId(CREATION_ID_LENGTH);
       // `on conflict do nothing` covers both unique keys: a taken username, or
       // an (astronomically unlikely) id/passcode collision worth retrying.
       const rows = await sql<{ id: string }>`
-        insert into libraries (id, code_hash, username)
-        values (${libraryId}, ${await passcodeHash(normalizePasscode(passcode))}, ${username})
+        insert into libraries (id, code_hmac, username)
+        values (${libraryId}, ${await passcodeHmac(normalizePasscode(passcode), pepper)}, ${username})
         on conflict do nothing
         returning id
       `;
@@ -138,6 +153,7 @@ export const claimUsername = createServerFn({ method: "POST" })
     return { username };
   });
 
+
 // ---------- session controls
 
 /** Sign out every device, this one included. */
@@ -152,17 +168,23 @@ export const lockAllDevices = createServerFn({ method: "POST" }).handler(async (
       update libraries set session_version = session_version + 1
       where id = ${current.libraryId}
     `;
+    await (await securityEvents()).logSecurityEvent(sql, current.libraryId, "all_devices_locked");
   }
   endSession();
   return { ok: true };
 });
 
+export type StepUpInput = { proof: { passcode: string } };
+
 /**
  * Replace a passcode that may have leaked: the old one stops working and every
  * other device is signed out. This device stays signed in with the new code.
+ * Needs the current passcode, so a borrowed or forgotten browser can't use it
+ * to lock the owner out.
  */
-export const replacePasscode = createServerFn({ method: "POST" }).handler(
-  async (): Promise<NewPasscodeResult> => {
+export const replacePasscode = createServerFn({ method: "POST" })
+  .validator((input: StepUpInput) => input)
+  .handler(async ({ data }): Promise<NewPasscodeResult> => {
     const { assertSameOrigin, enforceLimit } = await guard();
     assertSameOrigin();
     const { getSession, startSession } = await sessions();
@@ -175,30 +197,140 @@ export const replacePasscode = createServerFn({ method: "POST" }).handler(
       SLOW_DOWN,
       current.libraryId,
     );
+    const { requireStepUp } = await import("@/lib/step-up.server");
+    await requireStepUp(current.libraryId, data?.proof);
 
     const sql = await db();
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const passcode = generatePasscode();
-      let rows: { session_version: number }[];
-      try {
-        rows = await sql<{ session_version: number }>`
-          update libraries
-          set code_hash = ${await passcodeHash(normalizePasscode(passcode))},
-              session_version = session_version + 1
-          where id = ${current.libraryId}
-          returning session_version
-        `;
-      } catch {
-        continue; // astronomically unlikely passcode collision: try again
-      }
-      const row = rows[0];
-      if (!row) throw new Error(LOCKED);
-      return {
-        username: current.username,
-        passcode,
-        expiresAt: startSession(current.libraryId, Number(row.session_version)),
-      };
-    }
-    throw new Error("Could not replace your passcode. Try again.");
+    const { setNewPasscode } = await security();
+    const result = await setNewPasscode(sql, current.libraryId, (await secrets()).passcodePepper());
+    if (!result) throw new Error(LOCKED);
+    await cancelPendingRecovery(sql, current.libraryId);
+    await (await securityEvents()).logSecurityEvent(sql, current.libraryId, "passcode_replaced");
+    return {
+      username: current.username,
+      passcode: result.passcode,
+      expiresAt: startSession(current.libraryId, result.sessionVersion),
+    };
+  });
+
+/** Proving the passcode cancels an email recovery someone else may have started. */
+async function cancelPendingRecovery(sql: Sql, libraryId: string): Promise<void> {
+  const { cancelEmailRecovery } = await import("@/lib/account-email");
+  if (await cancelEmailRecovery(sql, libraryId)) {
+    await (await securityEvents()).logSecurityEvent(sql, libraryId, "email_recovery_cancelled");
+  }
+}
+
+// ---------- recovery key
+
+export type RecoveryKeyResult = { username: string; recoveryKey: string };
+
+/** Make (or replace) the recovery key. Shown once; any older key stops working. */
+export const createRecoveryKey = createServerFn({ method: "POST" })
+  .validator((input: StepUpInput) => input)
+  .handler(async ({ data }): Promise<RecoveryKeyResult> => {
+    const { assertSameOrigin } = await guard();
+    assertSameOrigin();
+    const { getSession } = await sessions();
+    const current = await getSession();
+    if (!current) throw new Error(LOCKED);
+    if (!current.username) throw new Error("Choose a username first.");
+    const { requireStepUp } = await import("@/lib/step-up.server");
+    await requireStepUp(current.libraryId, data?.proof);
+
+    const sql = await db();
+    const { issueRecoveryKey } = await security();
+    const recoveryKey = await issueRecoveryKey(
+      sql,
+      current.libraryId,
+      (await secrets()).passcodePepper(),
+    );
+    await (await securityEvents()).logSecurityEvent(sql, current.libraryId, "recovery_key_created");
+    return { username: current.username, recoveryKey };
+  });
+
+export type RecoveredResult = {
+  username: string;
+  passcode: string;
+  recoveryKey: string;
+  expiresAt: number;
+};
+
+const NO_MATCH = "That username and recovery key don't match.";
+
+/**
+ * Lost passcode: the username plus the recovery key set a new passcode and a
+ * new key, sign out every device and pause high-value actions for 72 hours.
+ */
+export const recoverWithKey = createServerFn({ method: "POST" })
+  .validator((input: { username: string; recoveryKey: string }) => input)
+  .handler(async ({ data }): Promise<RecoveredResult> => {
+    const { assertSameOrigin, enforceLimit } = await guard();
+    assertSameOrigin();
+    await enforceLimit("recover", DB_LIMITS.recover, SLOW_DOWN);
+    await enforceLimit("unlock-daily", DB_LIMITS.unlockDaily, "Too many tries today. Try again tomorrow.");
+    const username = normalizeUsername(String(data.username ?? "").slice(0, 64));
+    const { isRecoveryKeyShape, normalizeRecoveryKey } = await import("@/lib/library");
+    const recoveryKey = normalizeRecoveryKey(String(data.recoveryKey ?? "").slice(0, 64));
+    if (usernameProblem(username) || !isRecoveryKeyShape(recoveryKey)) throw new Error(NO_MATCH);
+    await enforceLimit("recover-user", DB_LIMITS.recoverPerUser, SLOW_DOWN, username);
+
+    const { withTransaction } = await import("@/lib/db");
+    const { recoverWithKey: recover } = await security();
+    const pepper = (await secrets()).passcodePepper();
+    const result = await withTransaction((tx) =>
+      recover(tx, { username, recoveryKey }, pepper, new Date()),
+    );
+    if (!result) throw new Error(NO_MATCH);
+    await (await securityEvents()).alertOwner(await db(), result.libraryId, "recovery_key_used");
+    const { startSession } = await sessions();
+    return {
+      username: result.username,
+      passcode: result.passcode,
+      recoveryKey: result.recoveryKey,
+      expiresAt: startSession(result.libraryId, result.sessionVersion),
+    };
+  });
+
+// ---------- security overview ("My creations" → Security)
+
+export type SecurityOverview = SecurityState & {
+  /** Whether this deployment can send email (production needs Resend set up). */
+  emailAvailable: boolean;
+  email: EmailStatus;
+  /** An email recovery whose link was opened, counting down to its reset. */
+  pendingRecovery: { readyAt: string } | null;
+};
+
+export const getSecurityOverview = createServerFn({ method: "GET" }).handler(
+  async (): Promise<SecurityOverview> => {
+    const { getSession } = await sessions();
+    const current = await getSession();
+    if (!current) throw new Error(LOCKED);
+    const sql = await db();
+    const now = new Date();
+    const { securityState } = await security();
+    const { emailStatus, pendingEmailRecovery } = await import("@/lib/account-email");
+    const { emailFeaturesEnabled } = await import("@/lib/mail.server");
+    const emailAvailable = emailFeaturesEnabled();
+    const [state, email, pendingRecovery] = await Promise.all([
+      securityState(sql, current.libraryId, now),
+      emailAvailable
+        ? emailStatus(sql, current.libraryId, (await secrets()).emailKeys())
+        : Promise.resolve(null),
+      pendingEmailRecovery(sql, current.libraryId, now),
+    ]);
+    return { ...state, emailAvailable, email, pendingRecovery };
   },
 );
+
+/** "That wasn't me": stop an email recovery counting down. */
+export const cancelRecovery = createServerFn({ method: "POST" }).handler(async () => {
+  const { assertSameOrigin } = await guard();
+  assertSameOrigin();
+  const { getSession } = await sessions();
+  const current = await getSession();
+  if (!current) throw new Error(LOCKED);
+  await cancelPendingRecovery(await db(), current.libraryId);
+  return { ok: true };
+});

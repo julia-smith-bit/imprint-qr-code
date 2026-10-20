@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { Check, Copy, Download, KeyRound, ShieldCheck } from "lucide-react";
+import { Check, Copy, Download, KeyRound, LifeBuoy, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SESSION_DAYS } from "@/lib/library";
 import { saveBlob } from "@/lib/qr-client";
@@ -46,19 +46,8 @@ export function PasscodeCallout({
   onDone: () => void;
 }) {
   const checkId = useId();
-  const [copied, setCopied] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [offered, setOffered] = useState(false);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(passcode);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
-    }
-  }
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -104,17 +93,13 @@ export function PasscodeCallout({
             {replaced
               ? "Your old passcode no longer works, and your other devices were signed out. "
               : `Welcome, @${username}. `}
-            The passcode is the only way to edit or delete your pages later,
-            from any device. Imprint can't show it again.
+            {replaced
+              ? "Imprint can't show it again."
+              : "The passcode unlocks your pages from any device. Imprint can't show it again. Next, make a recovery key in My creations, in case you lose it."}
           </p>
         </div>
       </div>
-      <p
-        className="select-all break-all rounded-lg bg-well px-4 py-3 text-center font-mono text-lg font-medium tracking-wider text-foreground sm:text-xl"
-        aria-label="Passcode"
-      >
-        {passcode}
-      </p>
+      <SecretText label="Passcode">{passcode}</SecretText>
       <Button type="submit">
         {offered ? <Check /> : <ShieldCheck />}
         {offered ? "Sent to your password manager" : "Save to password manager"}
@@ -126,10 +111,7 @@ export function PasscodeCallout({
         </p>
       ) : null}
       <div className="grid gap-2 sm:grid-cols-2">
-        <Button type="button" variant="outline" onClick={() => void copy()}>
-          {copied ? <Check /> : <Copy />}
-          {copied ? "Copied" : "Copy passcode"}
-        </Button>
+        <CopyButton text={passcode} label="Copy passcode" />
         <Button
           type="button"
           variant="outline"
@@ -149,23 +131,153 @@ export function PasscodeCallout({
           Download .txt
         </Button>
       </div>
-      <label
-        htmlFor={checkId}
-        className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-foreground"
-      >
-        <input
-          id={checkId}
-          type="checkbox"
-          checked={confirmed}
-          onChange={(event) => setConfirmed(event.target.checked)}
-          className="size-4 accent-foreground"
-        />
-        I saved my passcode somewhere safe
-      </label>
+      <SavedCheck
+        id={checkId}
+        checked={confirmed}
+        onChange={setConfirmed}
+        label="I saved my passcode somewhere safe"
+      />
       <Button type="button" variant="outline" disabled={!confirmed} onClick={onDone}>
         Done
       </Button>
     </form>
+  );
+}
+
+function SecretText({ label, children }: { label: string; children: string }) {
+  return (
+    <p
+      className="select-all break-all rounded-lg bg-well px-4 py-3 text-center font-mono text-lg font-medium tracking-wider text-foreground sm:text-xl"
+      aria-label={label}
+    >
+      {children}
+    </p>
+  );
+}
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <Button type="button" variant="outline" onClick={() => void copy()}>
+      {copied ? <Check /> : <Copy />}
+      {copied ? "Copied" : label}
+    </Button>
+  );
+}
+
+function SavedCheck({
+  id,
+  checked,
+  onChange,
+  label,
+}: {
+  id: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+}) {
+  return (
+    <label
+      htmlFor={id}
+      className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-foreground"
+    >
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="size-4 accent-foreground"
+      />
+      {label}
+    </label>
+  );
+}
+
+/**
+ * Shown once, right after a recovery key was made (or a recovery issued a new
+ * one). Not offered to the password manager: saved under the same username,
+ * it would overwrite the passcode there.
+ */
+export function RecoveryKeyCallout({
+  recoveryKey,
+  username,
+  onDone,
+}: {
+  recoveryKey: string;
+  username: string;
+  onDone: () => void;
+}) {
+  const checkId = useId();
+  const [confirmed, setConfirmed] = useState(false);
+
+  return (
+    <div
+      className="flex flex-col gap-4 rounded-2xl border border-foreground/15 bg-card p-4 shadow-border sm:p-5"
+      role="group"
+      aria-labelledby={`${checkId}-title`}
+    >
+      <div className="flex items-start gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
+          <LifeBuoy className="size-4" aria-hidden />
+        </span>
+        <div className="flex flex-col gap-1">
+          <h2 id={`${checkId}-title`} className="text-base font-medium text-foreground">
+            Save your recovery key
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            If you lose your passcode, this key and @{username} set a new one.
+            Keep it apart from your passcode: printed, or in a different app.
+            Imprint can't show it again, and any older key no longer works.
+          </p>
+        </div>
+      </div>
+      <SecretText label="Recovery key">{recoveryKey}</SecretText>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <CopyButton text={recoveryKey} label="Copy recovery key" />
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() =>
+            saveBlob(
+              new Blob(
+                [
+                  `Imprint username: @${username}
+Imprint recovery key: ${recoveryKey}
+
+Lost your passcode? Open ${window.location.origin}/library, choose "Lost your passcode?" and enter your username and this key. It sets a new passcode and signs out every device.
+`,
+                ],
+                { type: "text/plain;charset=utf-8" },
+              ),
+              "imprint-recovery-key.txt",
+            )
+          }
+        >
+          <Download />
+          Download .txt
+        </Button>
+      </div>
+      <SavedCheck
+        id={checkId}
+        checked={confirmed}
+        onChange={setConfirmed}
+        label="I saved my recovery key somewhere safe"
+      />
+      <Button type="button" variant="outline" disabled={!confirmed} onClick={onDone}>
+        Done
+      </Button>
+    </div>
   );
 }
 

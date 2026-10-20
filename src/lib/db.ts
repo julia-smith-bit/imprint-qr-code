@@ -48,6 +48,7 @@ export interface Sql {
  */
 const globalRef = globalThis as typeof globalThis & {
   __pgSqlPromise__?: Promise<Sql>;
+  __pgPool__?: import("pg").Pool;
   __pgliteInstance__?: Promise<import("@electric-sql/pglite").PGlite>;
   __pgliteMigrateChain__?: Promise<void>;
 };
@@ -96,6 +97,7 @@ function createNeonSql(): Promise<Sql> {
     types.setTypeParser(OID_DATE, identity);
     types.setTypeParser(OID_INTERVAL, identity);
     const pool = new Pool({ connectionString: databaseUrl });
+    globalRef.__pgPool__ = pool;
     return toSql(async <T>(text: string, params: unknown[]) => {
       const res = await pool.query(text, params);
       return res.rows as T[];
@@ -194,6 +196,47 @@ export function getSql(): Promise<Sql> {
     throw err;
   });
   return sqlPromise;
+}
+
+/**
+ * Run `fn` in one transaction: every statement through `tx` commits together
+ * or not at all. Pooled `getSql()` queries can land on any connection, so a
+ * `begin` sent through them would not cover the statements after it; this
+ * holds one connection (Neon) or uses PGLite's own transaction.
+ */
+export async function withTransaction<T>(fn: (tx: Sql) => Promise<T>): Promise<T> {
+  await getSql();
+  if (dbSource === "pglite") {
+    const pg = await globalRef.__pgliteInstance__;
+    if (!pg) throw new Error("PGLite instance failed to initialize");
+    return pg.transaction((tx) =>
+      fn(
+        toSql(async <R>(text: string, params: unknown[]) => {
+          const result = await tx.query<R>(text, params);
+          return result.rows;
+        }),
+      ),
+    );
+  }
+  const pool = globalRef.__pgPool__;
+  if (!pool) throw new Error("Database pool failed to initialize");
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    const result = await fn(
+      toSql(async <R>(text: string, params: unknown[]) => {
+        const res = await client.query(text, params);
+        return res.rows as R[];
+      }),
+    );
+    await client.query("commit");
+    return result;
+  } catch (error) {
+    await client.query("rollback").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 /**

@@ -1,0 +1,279 @@
+/**
+ * Passcode, recovery-key and security-event rules, written against a bare
+ * SQL tag so they run the same on Neon, PGLite and in tests. The server
+ * functions (account.functions.ts, creations.functions.ts) add the request
+ * checks around them: same-origin, rate limits, sessions.
+ *
+ * Rules (plans/account-security.md):
+ * - Data belongs to the library id, never to a passcode, so a new passcode
+ *   opens the same pages. Replacing it overwrites the hash (the old one stops
+ *   working at once) and bumps `session_version` (every other device signs out).
+ * - A recovery key resets a lost passcode. Using it burns it, issues a new
+ *   one, signs out every device and freezes high-value actions for 72 hours.
+ */
+import {
+  generatePasscode,
+  generateRecoveryKey,
+  normalizePasscode,
+  normalizeRecoveryKey,
+  passcodeHash,
+  passcodeHmac,
+  recoveryKeyHmac,
+} from "./library.ts";
+
+/** The tagged-template query surface of `@/lib/db` (kept local for tests). */
+export type SqlTag = <T = Record<string, unknown>>(
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+) => Promise<T[]>;
+
+export const FREEZE_MS = 72 * 60 * 60 * 1000;
+
+export type SecurityEventKind =
+  | "passcode_replaced"
+  | "all_devices_locked"
+  | "recovery_key_created"
+  | "recovery_key_used"
+  | "passkey_added"
+  | "passkey_removed"
+  | "email_added"
+  | "email_removed"
+  | "email_recovery_started"
+  | "email_recovery_cancelled"
+  | "email_recovery_used";
+
+/** Postgres unique violation, from either driver. */
+export function isUniqueViolation(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === "23505";
+}
+
+export type UnlockedLibrary = { id: string; username: string | null; sessionVersion: number };
+
+/**
+ * The library a passcode opens, or null. A library still on the pre-pepper
+ * hash is upgraded in place, since only now is the plaintext at hand.
+ */
+export async function findByPasscode(
+  sql: SqlTag,
+  normalized: string,
+  pepper: string,
+): Promise<UnlockedLibrary | null> {
+  const hmac = await passcodeHmac(normalized, pepper);
+  const legacy = await passcodeHash(normalized);
+  const rows = await sql<{
+    id: string;
+    username: string | null;
+    session_version: number;
+    code_hmac: string | null;
+  }>`
+    select id, username, session_version, code_hmac from libraries
+    where code_hmac = ${hmac} or code_hash = ${legacy}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) return null;
+  if (row.code_hmac !== hmac) {
+    await sql`
+      update libraries set code_hmac = ${hmac}, code_hash = null
+      where id = ${row.id} and code_hash = ${legacy}
+    `;
+  }
+  return { id: row.id, username: row.username, sessionVersion: Number(row.session_version) };
+}
+
+/** Whether `passcode` is this library's current passcode (the step-up proof). */
+export async function passcodeMatches(
+  sql: SqlTag,
+  libraryId: string,
+  passcode: string,
+  pepper: string,
+): Promise<boolean> {
+  const normalized = normalizePasscode(String(passcode ?? "").slice(0, 64));
+  const found = await findByPasscode(sql, normalized, pepper);
+  return found?.id === libraryId;
+}
+
+/**
+ * Give the library a fresh passcode and sign out every device. Returns the
+ * plaintext (shown once) and the new session version for this device.
+ */
+export async function setNewPasscode(
+  sql: SqlTag,
+  libraryId: string,
+  pepper: string,
+): Promise<{ passcode: string; sessionVersion: number } | null> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const passcode = generatePasscode();
+    let rows: { session_version: number }[];
+    try {
+      rows = await sql<{ session_version: number }>`
+        update libraries
+        set code_hmac = ${await passcodeHmac(normalizePasscode(passcode), pepper)},
+            code_hash = null,
+            session_version = session_version + 1
+        where id = ${libraryId}
+        returning session_version
+      `;
+    } catch (error) {
+      if (isUniqueViolation(error)) continue; // astronomically unlikely collision
+      throw error;
+    }
+    const row = rows[0];
+    return row ? { passcode, sessionVersion: Number(row.session_version) } : null;
+  }
+  throw new Error("Could not make a new passcode. Try again.");
+}
+
+/**
+ * Replace the library's recovery key (any old one stops working). Inside a
+ * transaction a 2^-125 collision aborts it rather than retrying; that's fine.
+ */
+export async function issueRecoveryKey(
+  sql: SqlTag,
+  libraryId: string,
+  pepper: string,
+): Promise<string> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const key = generateRecoveryKey();
+    const hmac = await recoveryKeyHmac(normalizeRecoveryKey(key), pepper);
+    try {
+      await sql`
+        insert into recovery_keys (library_id, key_hmac)
+        values (${libraryId}, ${hmac})
+        on conflict (library_id) do update
+          set key_hmac = excluded.key_hmac, created_at = now()
+      `;
+      return key;
+    } catch (error) {
+      if (isUniqueViolation(error)) continue;
+      throw error;
+    }
+  }
+  throw new Error("Could not make a recovery key. Try again.");
+}
+
+export async function recordEvent(
+  sql: SqlTag,
+  libraryId: string,
+  kind: SecurityEventKind,
+): Promise<void> {
+  await sql`insert into security_events (library_id, kind) values (${libraryId}, ${kind})`;
+}
+
+export type RecoveredLibrary = {
+  libraryId: string;
+  username: string;
+  passcode: string;
+  recoveryKey: string;
+  sessionVersion: number;
+};
+
+/**
+ * After a recovery has proven who's asking: a new passcode and recovery key,
+ * every device signed out, high-value actions frozen, and the event logged.
+ * Run inside a transaction, so a failure leaves the old passcode working.
+ */
+export async function resetAfterRecovery(
+  tx: SqlTag,
+  libraryId: string,
+  pepper: string,
+  kind: "recovery_key_used" | "email_recovery_used",
+  now: Date,
+): Promise<RecoveredLibrary | null> {
+  const passcode = generatePasscode();
+  const rows = await tx<{ username: string | null; session_version: number }>`
+    update libraries
+    set code_hmac = ${await passcodeHmac(normalizePasscode(passcode), pepper)},
+        code_hash = null,
+        session_version = session_version + 1,
+        value_frozen_until = ${new Date(now.getTime() + FREEZE_MS).toISOString()}
+    where id = ${libraryId}
+    returning username, session_version
+  `;
+  const row = rows[0];
+  if (!row?.username) return null;
+  const recoveryKey = await issueRecoveryKey(tx, libraryId, pepper);
+  // Whatever recovery ran, none other stays in flight.
+  await tx`delete from email_recoveries where library_id = ${libraryId}`;
+  await recordEvent(tx, libraryId, kind);
+  return {
+    libraryId,
+    username: row.username,
+    passcode,
+    recoveryKey,
+    sessionVersion: Number(row.session_version),
+  };
+}
+
+/**
+ * Burn the key and reset the library, or null when the username and key
+ * don't belong together. Run inside a transaction: the delete is what makes
+ * a key single-use, even when two requests race.
+ */
+export async function recoverWithKey(
+  tx: SqlTag,
+  input: { username: string; recoveryKey: string },
+  pepper: string,
+  now: Date,
+): Promise<RecoveredLibrary | null> {
+  const hmac = await recoveryKeyHmac(normalizeRecoveryKey(input.recoveryKey), pepper);
+  const burned = await tx<{ library_id: string }>`
+    delete from recovery_keys
+    where key_hmac = ${hmac}
+      and library_id = (select id from libraries where username = ${input.username})
+    returning library_id
+  `;
+  const libraryId = burned[0]?.library_id;
+  if (!libraryId) return null;
+  return resetAfterRecovery(tx, libraryId, pepper, "recovery_key_used", now);
+}
+
+export type SecurityEvent = { kind: SecurityEventKind; at: string };
+
+export type SecurityState = {
+  hasRecoveryKey: boolean;
+  recoveryKeyCreatedAt: string | null;
+  /** ISO time high-value actions unfreeze, when a recent recovery froze them. */
+  frozenUntil: string | null;
+  events: SecurityEvent[];
+};
+
+function iso(value: string | Date): string {
+  return new Date(value).toISOString();
+}
+
+export async function securityState(
+  sql: SqlTag,
+  libraryId: string,
+  now: Date,
+): Promise<SecurityState> {
+  const [keys, libraries, events] = await Promise.all([
+    sql<{ created_at: string | Date }>`
+      select created_at from recovery_keys where library_id = ${libraryId}
+    `,
+    sql<{ value_frozen_until: string | Date | null }>`
+      select value_frozen_until from libraries where id = ${libraryId}
+    `,
+    sql<{ kind: SecurityEventKind; created_at: string | Date }>`
+      select kind, created_at from security_events
+      where library_id = ${libraryId}
+      order by created_at desc, id desc
+      limit 10
+    `,
+  ]);
+  const frozen = libraries[0]?.value_frozen_until;
+  return {
+    hasRecoveryKey: keys.length > 0,
+    recoveryKeyCreatedAt: keys[0] ? iso(keys[0].created_at) : null,
+    frozenUntil: frozen && new Date(frozen) > now ? iso(frozen) : null,
+    events: events.map((row) => ({ kind: row.kind, at: iso(row.created_at) })),
+  };
+}
+
+export async function isFrozen(sql: SqlTag, libraryId: string, now: Date): Promise<boolean> {
+  const rows = await sql<{ frozen: boolean }>`
+    select coalesce(value_frozen_until > ${now.toISOString()}, false) as frozen
+    from libraries where id = ${libraryId}
+  `;
+  return Boolean(rows[0]?.frozen);
+}

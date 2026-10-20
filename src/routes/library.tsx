@@ -10,9 +10,7 @@ import {
   KeyRound,
   Link2,
   Lock,
-  LogOut,
   Pencil,
-  RefreshCw,
   Trash2,
   UserRound,
 } from "lucide-react";
@@ -20,12 +18,12 @@ import { MiniMark, imageSrc } from "@/components/public-page";
 import { LibrarySummary } from "@/components/stats/library-summary";
 import { Sparkline } from "@/components/stats/sparkline";
 import { StatsDrawer } from "@/components/stats/stats-drawer";
+import { RecoverAccount } from "@/components/security/recover-account";
+import { SecurityPanel } from "@/components/security/security-panel";
 import { ClaimUsername } from "@/components/studio/claim-username";
-import { PasscodeCallout } from "@/components/studio/page-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { lockAllDevices, replacePasscode } from "@/lib/account.functions";
 import { formatCount } from "@/lib/analytics";
 import { getLibraryStats, type LibraryStats } from "@/lib/analytics.functions";
 import { isCreationId } from "@/lib/creations";
@@ -104,14 +102,28 @@ function LibraryPage() {
           statsId={stats ?? null}
         />
       ) : (
-        <UnlockForm />
+        <LockedLibrary emailRecovery={library.emailRecovery} />
       )}
     </main>
   );
 }
 
+function LockedLibrary({ emailRecovery }: { emailRecovery: boolean }) {
+  const router = useRouter();
+  const [recovering, setRecovering] = useState(false);
+  return recovering ? (
+    <RecoverAccount
+      emailAvailable={emailRecovery}
+      onRecovered={() => void router.invalidate()}
+      onCancel={() => setRecovering(false)}
+    />
+  ) : (
+    <UnlockForm onLost={() => setRecovering(true)} />
+  );
+}
+
 /** A login form password managers recognize, so a saved passcode fills in. */
-function UnlockForm() {
+function UnlockForm({ onLost }: { onLost: () => void }) {
   const router = useRouter();
   const usernameId = useId();
   const inputId = useId();
@@ -216,6 +228,9 @@ function UnlockForm() {
       <Button type="submit" size="lg" disabled={busy || passcode.trim().length < 8}>
         {busy ? "Unlocking…" : "Unlock"}
       </Button>
+      <Button type="button" variant="ghost" size="sm" onClick={onLost} className="self-center">
+        Lost your passcode?
+      </Button>
     </form>
   );
 }
@@ -270,50 +285,12 @@ function UnlockedLibrary({
   const statsItem = statsId ? creations.find((item) => item.id === statsId) : undefined;
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [busyAction, setBusyAction] = useState<"lock-all" | "replace" | null>(null);
-  const [newPasscode, setNewPasscode] = useState<{ passcode: string; username: string } | null>(
-    null,
-  );
 
   async function lock() {
     try {
       await lockLibrary();
     } finally {
       await router.invalidate();
-    }
-  }
-
-  async function lockEverywhere() {
-    const ok = window.confirm(
-      "Lock My creations on every device, this one included? You'll need your passcode to unlock again.",
-    );
-    if (!ok) return;
-    setBusyAction("lock-all");
-    setError(null);
-    try {
-      await lockAllDevices();
-      await router.invalidate();
-    } catch (err) {
-      setError(errorText(err, "Could not lock your devices. Try again."));
-    } finally {
-      setBusyAction(null);
-    }
-  }
-
-  async function replace() {
-    const ok = window.confirm(
-      "Get a new passcode? Your current passcode stops working and your other devices are locked. Use this if someone else may know your passcode.",
-    );
-    if (!ok) return;
-    setBusyAction("replace");
-    setError(null);
-    try {
-      const result = await replacePasscode();
-      setNewPasscode({ passcode: result.passcode, username: result.username });
-    } catch (err) {
-      setError(errorText(err, "Could not replace your passcode. Try again."));
-    } finally {
-      setBusyAction(null);
     }
   }
 
@@ -337,18 +314,6 @@ function UnlockedLibrary({
 
   return (
     <section className="flex flex-col gap-4">
-      {newPasscode ? (
-        <PasscodeCallout
-          passcode={newPasscode.passcode}
-          username={newPasscode.username}
-          replaced
-          onDone={() => {
-            setNewPasscode(null);
-            void router.invalidate();
-          }}
-        />
-      ) : null}
-
       {!username ? (
         <ClaimUsername mode="claim" onDone={() => void router.invalidate()} />
       ) : null}
@@ -471,39 +436,7 @@ function UnlockedLibrary({
         </ul>
       )}
 
-      <div className="mt-4 flex flex-col gap-3 rounded-2xl bg-card p-4 shadow-border sm:p-5">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-base font-medium text-foreground">Security</h2>
-          <p className="text-sm text-muted-foreground">
-            Think someone else knows your passcode, or signed in on a device you
-            don't use anymore? Lock every device, or replace the passcode.
-          </p>
-        </div>
-        <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={busyAction !== null}
-            onClick={() => void lockEverywhere()}
-          >
-            <LogOut />
-            Lock on all devices
-          </Button>
-          {username ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busyAction !== null}
-              onClick={() => void replace()}
-            >
-              <RefreshCw />
-              Get a new passcode
-            </Button>
-          ) : null}
-        </div>
-      </div>
+      <SecurityPanel username={username} />
 
       <StatsDrawer
         id={statsId}

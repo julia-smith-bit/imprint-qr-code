@@ -22,7 +22,7 @@ import {
 } from "@/lib/creations";
 import { entitlementsFor } from "@/lib/entitlements";
 import { IMAGE_ID_LENGTH, decodeImageDataUrl, isImageId } from "@/lib/images";
-import { isPasscodeShape, normalizePasscode, passcodeHash } from "@/lib/library";
+import { isPasscodeShape, normalizePasscode } from "@/lib/library";
 import { DB_LIMITS, HUB_SAVE_MAX, allowRequest, clientKey } from "@/lib/rate-limit";
 import {
   applyEntitlements,
@@ -418,7 +418,11 @@ export type LibraryItem = {
 };
 
 export type LibraryState =
-  | { unlocked: false }
+  | {
+      unlocked: false;
+      /** Whether "Lost your passcode?" can offer email (mail is set up). */
+      emailRecovery: boolean;
+    }
   | {
       unlocked: true;
       /** Null for libraries made before usernames, until one is claimed. */
@@ -430,7 +434,10 @@ export type LibraryState =
 export const getLibrary = createServerFn({ method: "GET" }).handler(
   async (): Promise<LibraryState> => {
     const current = await session();
-    if (!current) return { unlocked: false };
+    if (!current) {
+      const { emailFeaturesEnabled } = await import("@/lib/mail.server");
+      return { unlocked: false, emailRecovery: emailFeaturesEnabled() };
+    }
     const sql = await db();
     const rows = await sql<CreationRow>`
       select id, kind, title, layout, data, logo_image_id, updated_at
@@ -475,15 +482,19 @@ export const unlockLibrary = createServerFn({ method: "POST" })
     const mismatch = "That passcode doesn't match any creations.";
     if (!isPasscodeShape(normalized)) throw new Error(mismatch);
     const sql = await db();
-    const rows = await sql<{ id: string; username: string | null; session_version: number }>`
-      select id, username, session_version from libraries
-      where code_hash = ${await passcodeHash(normalized)}
-    `;
-    const library = rows[0];
+    const { findByPasscode } = await import("@/lib/account-security");
+    const { passcodePepper } = await import("@/lib/secrets.server");
+    const library = await findByPasscode(sql, normalized, passcodePepper());
     if (!library || (username && library.username !== username)) throw new Error(mismatch);
+    // The passcode works, so an email recovery in flight wasn't the owner's.
+    const { cancelEmailRecovery } = await import("@/lib/account-email");
+    if (await cancelEmailRecovery(sql, library.id)) {
+      const { logSecurityEvent } = await import("@/lib/security-events.server");
+      await logSecurityEvent(sql, library.id, "email_recovery_cancelled");
+    }
     const { startSession } = await import("@/lib/session.server");
     return {
-      expiresAt: startSession(library.id, Number(library.session_version)),
+      expiresAt: startSession(library.id, library.sessionVersion),
       username: library.username,
     };
   });

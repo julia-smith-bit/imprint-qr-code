@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LibraryRouteImport } from './routes/library'
+import { Route as RecoverRouteImport } from './routes/recover'
 import { Route as ApiERouteImport } from './routes/api/e'
 import { Route as ApiQrRouteImport } from './routes/api/qr'
 import { Route as CIdRouteImport } from './routes/c/$id'
@@ -27,6 +28,11 @@ const IndexRoute = IndexRouteImport.update({
 const LibraryRoute = LibraryRouteImport.update({
   id: '/library',
   path: '/library',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RecoverRoute = RecoverRouteImport.update({
+  id: '/recover',
+  path: '/recover',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiERoute = ApiERouteImport.update({
@@ -68,6 +74,7 @@ const ApiVcardIdRoute = ApiVcardIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/library': typeof LibraryRoute
+  '/recover': typeof RecoverRoute
   '/api/e': typeof ApiERoute
   '/api/qr': typeof ApiQrRoute
   '/c/$id': typeof CIdRoute
@@ -79,6 +86,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/library': typeof LibraryRoute
+  '/recover': typeof RecoverRoute
   '/api/e': typeof ApiERoute
   '/api/qr': typeof ApiQrRoute
   '/c/$id': typeof CIdRoute
@@ -91,6 +99,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/library': typeof LibraryRoute
+  '/recover': typeof RecoverRoute
   '/api/e': typeof ApiERoute
   '/api/qr': typeof ApiQrRoute
   '/c/$id': typeof CIdRoute
@@ -104,6 +113,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/library'
+    | '/recover'
     | '/api/e'
     | '/api/qr'
     | '/c/$id'
@@ -115,6 +125,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/library'
+    | '/recover'
     | '/api/e'
     | '/api/qr'
     | '/c/$id'
@@ -126,6 +137,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/library'
+    | '/recover'
     | '/api/e'
     | '/api/qr'
     | '/c/$id'
@@ -138,6 +150,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LibraryRoute: typeof LibraryRoute
+  RecoverRoute: typeof RecoverRoute
   ApiERoute: typeof ApiERoute
   ApiQrRoute: typeof ApiQrRoute
   CIdRoute: typeof CIdRoute
@@ -161,6 +174,13 @@ declare module '@tanstack/react-router' {
       path: '/library'
       fullPath: '/library'
       preLoaderRoute: typeof LibraryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/recover': {
+      id: '/recover'
+      path: '/recover'
+      fullPath: '/recover'
+      preLoaderRoute: typeof RecoverRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/e': {
@@ -218,6 +238,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LibraryRoute: LibraryRoute,
+  RecoverRoute: RecoverRoute,
   ApiERoute: ApiERoute,
   ApiQrRoute: ApiQrRoute,
   CIdRoute: CIdRoute,

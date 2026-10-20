@@ -19,6 +19,14 @@ export const DB_LIMITS = {
   checkUsername: { max: 60, windowMs: MINUTE_MS },
   claimUsername: { max: 10, windowMs: HOUR_MS },
   rotatePasscode: { max: 5, windowMs: HOUR_MS },
+  /** Passcode re-entry before a sensitive action, per library. */
+  stepUp: { max: 10, windowMs: HOUR_MS },
+  /** Recovery attempts: per network, and per username (so one name can't be hammered). */
+  recover: { max: 10, windowMs: HOUR_MS },
+  recoverPerUser: { max: 5, windowMs: DAY_MS },
+  /** Confirmation codes sent, per library; tries are capped per code as well. */
+  emailCode: { max: 5, windowMs: HOUR_MS },
+  emailVerify: { max: 20, windowMs: HOUR_MS },
 } as const;
 
 type Bucket = { count: number; resetAt: number };
