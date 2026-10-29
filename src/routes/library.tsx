@@ -22,6 +22,9 @@ import { RecoverAccount } from "@/components/security/recover-account";
 import { SecurityPanel } from "@/components/security/security-panel";
 import { ClaimUsername } from "@/components/studio/claim-username";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { clearLocalDrafts } from "@/components/studio/local-drafts";
+import { errorMessage, notify } from "@/lib/toast";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatCount } from "@/lib/analytics";
@@ -139,8 +142,11 @@ function UnlockForm({ onLost }: { onLost: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      await unlockLibrary({ data: { passcode, username } });
+      const unlocked = await unlockLibrary({ data: { passcode, username } });
       await router.invalidate();
+      notify.success("Unlocked", {
+        description: unlocked.username ? `Welcome back, @${unlocked.username}.` : undefined,
+      });
     } catch (err) {
       setError(errorText(err, "Could not unlock. Try again."));
     } finally {
@@ -283,30 +289,44 @@ function UnlockedLibrary({
   }, [navigate, router]);
 
   const statsItem = statsId ? creations.find((item) => item.id === statsId) : undefined;
-  const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<LibraryItem | null>(null);
 
   async function lock() {
     try {
       await lockLibrary();
+      // Signed out on this device: unsaved studio edits kept here go too.
+      await clearLocalDrafts();
+      notify.info("Locked on this device", {
+        description: "Unlock with your passcode to edit again.",
+      });
+    } catch (err) {
+      notify.error("Could not lock", { description: errorMessage(err) });
     } finally {
       await router.invalidate();
     }
   }
 
+  function itemName(item: LibraryItem): string {
+    return item.title || (item.kind === "links" ? "this Link Hub" : "this contact");
+  }
+
   async function remove(item: LibraryItem) {
-    const name = item.title || (item.kind === "links" ? "this Link Hub" : "this contact");
-    const ok = window.confirm(
-      `Delete “${name}”? Its QR code will stop working. This can't be undone.`,
-    );
-    if (!ok) return;
     setBusyId(item.id);
-    setError(null);
     try {
-      await deleteCreation({ data: { id: item.id } });
-      await router.invalidate();
-    } catch (err) {
-      setError(errorText(err, "Could not delete. Try again."));
+      await notify.promise(
+        deleteCreation({ data: { id: item.id } }).then(() => router.invalidate()),
+        {
+          loading: "Deleting…",
+          success: { title: "Deleted", description: `“${itemName(item)}” and its QR code are gone.` },
+          error: (err: unknown) => ({
+            title: "Could not delete",
+            description: errorText(err, "Try again."),
+          }),
+        },
+      );
+    } catch {
+      // the toast says what went wrong
     } finally {
       setBusyId(null);
     }
@@ -333,11 +353,27 @@ function UnlockedLibrary({
         <LibrarySummary totals={weekStats?.totals ?? null} pageCount={creations.length} />
       ) : null}
 
-      {error ? (
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
-      ) : null}
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
+        title={`Delete “${pendingDelete ? itemName(pendingDelete) : ""}”?`}
+        description="Its QR code will stop working. This can't be undone."
+        cancelLabel="Keep it"
+        actions={[
+          {
+            label: "Delete",
+            variant: "default",
+            destructive: true,
+            onClick: () => {
+              const item = pendingDelete;
+              setPendingDelete(null);
+              if (item) void remove(item);
+            },
+          },
+        ]}
+      />
 
       {creations.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-2xl bg-card px-6 py-10 text-center shadow-border">
@@ -424,7 +460,7 @@ function UnlockedLibrary({
                   variant="ghost"
                   size="sm"
                   disabled={busyId === item.id}
-                  onClick={() => void remove(item)}
+                  onClick={() => setPendingDelete(item)}
                   className="text-destructive hover:text-destructive sm:ml-auto"
                 >
                   <Trash2 />

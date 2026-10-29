@@ -68,7 +68,9 @@ async function exportCsv(request: Request, id: string): Promise<Response> {
     ...rows.map((row) => COLUMNS.map((column) => csvCell(row[column])).join(",")),
   ];
   const stem = asciiFilename(page.title.trim() || "page", "png").replace(/\.png$/, "");
-  return new Response(`${lines.join("\r\n")}\r\n`, {
+  // The byte-order mark (U+FEFF) tells Excel the file is UTF-8 (accents, emojis).
+  const bom = String.fromCharCode(0xfeff);
+  return new Response(`${bom}${lines.join("\r\n")}\r\n`, {
     status: 200,
     headers: {
       "Content-Type": "text/csv; charset=utf-8",

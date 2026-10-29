@@ -65,12 +65,20 @@ async function assertSameOrigin() {
 export const LOCKED_MESSAGE =
   "Your 7-day access ended. Unlock My creations with your passcode to keep editing.";
 const NEEDS_ACCOUNT = "Choose a username to save your page.";
+/** A save was refused because the page changed elsewhere since it was opened. */
+export const CONFLICT_MESSAGE =
+  "This page was changed in another tab or on another device since you opened it.";
 
 type Sql = Awaited<ReturnType<typeof db>>;
 
 async function ownedCreation(sql: Sql, id: string, libraryId: string) {
-  const rows = await sql<{ library_id: string; kind: CreationKind; theme: string }>`
-    select library_id, kind, theme from creations where id = ${id}
+  const rows = await sql<{
+    library_id: string;
+    kind: CreationKind;
+    theme: string;
+    revision: number;
+  }>`
+    select library_id, kind, theme, revision from creations where id = ${id}
   `;
   const row = rows[0];
   if (!row || row.library_id !== libraryId) return null;
@@ -143,6 +151,12 @@ export type SaveCreationInput = {
   bannerStyle?: Omit<BannerSettings, "imageId">;
   /** Older studios sent only the position (then a word: top, center, bottom). */
   bannerFocus?: BannerFocus | string;
+  /**
+   * The revision this edit started from. When the page has moved on since,
+   * the save is refused (CONFLICT_MESSAGE). Left out: saved regardless
+   * (overwrite, or an older studio).
+   */
+  baseRevision?: number | null;
 };
 
 export type SaveCreationResult = {
@@ -153,6 +167,8 @@ export type SaveCreationResult = {
   /** Contact pages: the stored photo. */
   photoImageId: string | null;
   links: LinkItem[];
+  /** The page's revision after this save (send it back as `baseRevision`). */
+  revision: number;
 };
 
 export const saveCreation = createServerFn({ method: "POST" })
@@ -172,6 +188,19 @@ export const saveCreation = createServerFn({ method: "POST" })
     if (!current.username) throw new Error(NEEDS_ACCOUNT);
     const libraryId = current.libraryId;
     const entitlements = entitlementsFor(libraryId);
+    // Counted per account in the database, so every function instance agrees.
+    const { enforceLimit } = await import("@/lib/guard.server");
+    await enforceLimit("save", DB_LIMITS.save, "Too many saves. Wait a moment and try again.", libraryId);
+    await enforceLimit(
+      "save-daily",
+      DB_LIMITS.saveDaily,
+      "Too many saves today. Try again tomorrow.",
+      libraryId,
+    );
+    const baseRevision =
+      typeof data.baseRevision === "number" && Number.isInteger(data.baseRevision)
+        ? data.baseRevision
+        : null;
 
     let title: string;
     let links: LinkItem[] = [];
@@ -235,6 +264,9 @@ export const saveCreation = createServerFn({ method: "POST" })
       const owned = await ownedCreation(sql, data.id, libraryId);
       if (!owned || owned.kind !== kind) {
         throw new Error("This page belongs to a different passcode.");
+      }
+      if (baseRevision !== null && owned.revision !== baseRevision) {
+        throw new Error(CONFLICT_MESSAGE);
       }
       id = data.id;
       storedTheme = parseTheme(owned.theme);
@@ -324,23 +356,38 @@ export const saveCreation = createServerFn({ method: "POST" })
       ...links.map((link) => link.imageId),
     ].filter((value): value is string => Boolean(value));
     const themeJson = theme ? serializeTheme(theme) : null;
-    await sql`
+    // The revision is checked again here: another save may have landed while
+    // this one fetched covers.
+    const updated = await sql<{ revision: number }>`
       update creations
       set title = ${title},
           layout = ${layout},
           data = ${kind === "links" ? serializeLinksData(payload as LinksData) : JSON.stringify(payload)},
           logo_image_id = ${logoImageId},
           theme = coalesce(${themeJson}::text, theme),
+          revision = revision + 1,
           updated_at = now()
       where id = ${id}
+        and (${data.id ? baseRevision : null}::int is null or revision = ${data.id ? baseRevision : null}::int)
+      returning revision
     `;
+    const revision = updated[0]?.revision;
+    if (revision === undefined) throw new Error(CONFLICT_MESSAGE);
     // Drop images this creation no longer shows (replaced or removed).
     await sql`
       delete from images
       where creation_id = ${id} and not (id = any(${referenced}::text[]))
     `;
 
-    return { id, path: creationPath(kind, id), logoImageId, bannerImageId, photoImageId, links };
+    return {
+      id,
+      path: creationPath(kind, id),
+      logoImageId,
+      bannerImageId,
+      photoImageId,
+      links,
+      revision: Number(revision),
+    };
   });
 
 // ---------- public read
@@ -507,7 +554,8 @@ export const lockLibrary = createServerFn({ method: "POST" }).handler(async () =
   return { ok: true };
 });
 
-export type EditableCreation = PublicCreation & { id: string };
+/** `revision`: send it back with the next save, so edits elsewhere aren't overwritten. */
+export type EditableCreation = PublicCreation & { id: string; revision: number };
 
 export const getCreationForEdit = createServerFn({ method: "GET" })
   .validator((input: { id: string }) => input)
@@ -516,8 +564,8 @@ export const getCreationForEdit = createServerFn({ method: "GET" })
     if (!current) throw new Error(LOCKED_MESSAGE);
     if (!isCreationId(data.id)) throw new Error("This page doesn't exist.");
     const sql = await db();
-    const rows = await sql<CreationRow & { library_id: string }>`
-      select id, library_id, kind, title, layout, data, logo_image_id, theme, updated_at
+    const rows = await sql<CreationRow & { library_id: string; revision: number }>`
+      select id, library_id, kind, title, layout, data, logo_image_id, theme, updated_at, revision
       from creations where id = ${data.id}
     `;
     const row = rows[0];
@@ -527,7 +575,12 @@ export const getCreationForEdit = createServerFn({ method: "GET" })
     const creation = toPublic(row);
     if (!creation) throw new Error("This page can't be opened for editing.");
     // The owner edits their own choices, including any their plan doesn't show.
-    return { ...creation, id: row.id, theme: parseTheme(row.theme) };
+    return {
+      ...creation,
+      id: row.id,
+      theme: parseTheme(row.theme),
+      revision: Number(row.revision),
+    };
   });
 
 export const deleteCreation = createServerFn({ method: "POST" })

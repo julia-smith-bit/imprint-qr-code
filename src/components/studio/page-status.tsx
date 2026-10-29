@@ -3,7 +3,7 @@ import { Check, Copy, Download, KeyRound, LifeBuoy, ShieldCheck } from "lucide-r
 import { Button } from "@/components/ui/button";
 import { SESSION_DAYS } from "@/lib/library";
 import { saveBlob } from "@/lib/qr-client";
-import type { SyncStatus } from "@/components/studio/use-creation-sync";
+import type { SaveStatus } from "@/components/studio/use-creation-save";
 
 type PasswordCredentialCtor = new (data: {
   id: string;
@@ -281,17 +281,57 @@ Lost your passcode? Open ${window.location.origin}/library, choose "Lost your pa
   );
 }
 
-/** Whether the page is saved, and anything wrong with it. Its actions live in the dock. */
+/** The status line under the payload choice. */
+function saveStatusText({
+  status,
+  dirty,
+  ready,
+  saved,
+  idleHint,
+}: {
+  status: SaveStatus;
+  dirty: boolean;
+  ready: boolean;
+  saved: boolean;
+  idleHint: string;
+}): string {
+  if (status === "saving") return "Saving…";
+  if (saved) {
+    return dirty
+      ? "Unsaved changes. Save to update your live page."
+      : "All changes saved. The mark opens this page.";
+  }
+  return ready ? "Not saved yet. Save to get your page address and QR code." : idleHint;
+}
+
+/**
+ * Whether the page is saved, and anything wrong with it. Save and the other
+ * actions live in the dock (and Ctrl+S / ⌘S).
+ */
 export function PageStatus({
   status,
+  dirty,
+  ready,
   error,
+  saveError,
+  conflict,
+  onReload,
+  onOverwrite,
   note,
   pageUrl,
   localOnly,
   idleHint,
 }: {
-  status: SyncStatus;
+  status: SaveStatus;
+  dirty: boolean;
+  ready: boolean;
+  /** A problem with the page itself (announced). */
   error: string | null;
+  /** Why the last save failed (a toast has announced it). */
+  saveError: string | null;
+  conflict: boolean;
+  onReload: () => void;
+  onOverwrite: () => void;
   note: string | null;
   pageUrl: string | null;
   localOnly: boolean;
@@ -299,18 +339,34 @@ export function PageStatus({
 }) {
   return (
     <div className="flex flex-col gap-1">
-      <p className="text-xs text-muted-foreground" role="status">
-        {status === "saving"
-          ? "Saving…"
-          : status === "saved"
-            ? "Saved. The mark opens this page."
-            : idleHint}
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
+        {dirty && pageUrl && status !== "saving" ? (
+          <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden />
+        ) : null}
+        {saveStatusText({ status, dirty, ready, saved: Boolean(pageUrl), idleHint })}
       </p>
       {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
       {error ? (
         <p className="text-sm text-destructive" role="alert">
           {error}
         </p>
+      ) : null}
+      {conflict ? (
+        <div className="mt-1 flex flex-col gap-2 rounded-lg bg-card px-4 py-3 text-sm shadow-border">
+          <p className="text-foreground">
+            This page was changed in another tab or on another device since you opened it.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={onReload}>
+              Load latest version
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={onOverwrite}>
+              Overwrite with my edits
+            </Button>
+          </div>
+        </div>
+      ) : saveError && status === "error" ? (
+        <p className="text-sm text-destructive">Not saved: {saveError}</p>
       ) : null}
       {localOnly && pageUrl ? (
         <p className="text-xs text-destructive">

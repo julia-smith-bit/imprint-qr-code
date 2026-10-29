@@ -417,6 +417,22 @@ export function contactRequest(id: string | null, draft: ContactDraft): SaveCrea
   };
 }
 
+/**
+ * What a save would send, as one comparable string: equal signatures mean
+ * nothing to save. Uploads (data URLs, up to hundreds of KB) are shortened to
+ * a fingerprint; after a save they settle into stored ids anyway.
+ */
+export function draftSignature<D>(
+  draft: D,
+  request: (id: string | null, draft: D) => SaveCreationInput,
+): string {
+  return JSON.stringify(request(null, draft), (_key, value: unknown) =>
+    typeof value === "string" && value.startsWith("data:")
+      ? `upload:${value.length}:${value.slice(-24)}`
+      : value,
+  );
+}
+
 function sameRef(a: ImageRef, b: ImageRef): boolean {
   return a.id === b.id && a.upload === b.upload;
 }

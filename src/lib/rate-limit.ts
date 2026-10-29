@@ -1,6 +1,9 @@
 export const DOWNLOAD_WINDOW_MS = 60_000;
 export const DOWNLOAD_MAX = 30;
-/** Link pages autosave while typing, so they get more headroom. */
+/**
+ * Saves per minute from one network. Saving is manual now; this stays roomy
+ * for one release while tabs opened before it still autosave, then can drop to 30.
+ */
 export const HUB_SAVE_MAX = 90;
 
 const MINUTE_MS = 60_000;
@@ -27,6 +30,9 @@ export const DB_LIMITS = {
   /** Confirmation codes sent, per library; tries are capped per code as well. */
   emailCode: { max: 5, windowMs: HOUR_MS },
   emailVerify: { max: 20, windowMs: HOUR_MS },
+  /** Page saves, per library (each one is a press of Save). */
+  save: { max: 20, windowMs: MINUTE_MS },
+  saveDaily: { max: 500, windowMs: DAY_MS },
 } as const;
 
 type Bucket = { count: number; resetAt: number };

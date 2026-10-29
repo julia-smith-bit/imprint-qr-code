@@ -293,54 +293,58 @@ export type FontPair = {
   tracking: string;
 };
 
-/** Titles change font; reading text is always IBM Plex Sans. Files: styles.css. */
+/**
+ * Titles change font; reading text is always IBM Plex Sans. Files: styles.css.
+ * Emoji fonts come before the generic family, so emojis draw in color on
+ * every system instead of a black-and-white symbol font.
+ */
 export const FONT_PAIRS: Record<FontPairId, FontPair> = {
   editorial: {
     id: "editorial",
     name: "Editorial",
-    display: '"Instrument Serif", ui-serif, Georgia, "Times New Roman", serif',
+    display: '"Instrument Serif", ui-serif, Georgia, "Times New Roman", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", serif',
     weight: 400,
     tracking: "-0.03em",
   },
   bookish: {
     id: "bookish",
     name: "Bookish",
-    display: '"Newsreader", ui-serif, Georgia, "Times New Roman", serif',
+    display: '"Newsreader", ui-serif, Georgia, "Times New Roman", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", serif',
     weight: 400,
     tracking: "-0.025em",
   },
   warm: {
     id: "warm",
     name: "Warm",
-    display: '"Fraunces", ui-serif, Georgia, "Times New Roman", serif',
+    display: '"Fraunces", ui-serif, Georgia, "Times New Roman", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", serif',
     weight: 400,
     tracking: "-0.03em",
   },
   grotesk: {
     id: "grotesk",
     name: "Grotesk",
-    display: '"Space Grotesk", ui-sans-serif, system-ui, sans-serif',
+    display: '"Space Grotesk", ui-sans-serif, system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif',
     weight: 500,
     tracking: "-0.035em",
   },
   poster: {
     id: "poster",
     name: "Poster",
-    display: '"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif',
+    display: '"Bricolage Grotesque", ui-sans-serif, system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif',
     weight: 600,
     tracking: "-0.035em",
   },
   technical: {
     id: "technical",
     name: "Technical",
-    display: '"IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace',
+    display: '"IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", monospace',
     weight: 400,
     tracking: "-0.02em",
   },
   plain: {
     id: "plain",
     name: "Plain",
-    display: '"IBM Plex Sans", ui-sans-serif, system-ui, sans-serif',
+    display: '"IBM Plex Sans", ui-sans-serif, system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif',
     weight: 600,
     tracking: "-0.03em",
   },

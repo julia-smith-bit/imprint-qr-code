@@ -6,6 +6,8 @@ import { moveItem, positionOptions, shortLabel } from "@/lib/reorder";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { EmojiInput, EmojiTextarea } from "@/components/studio/emoji-field";
+import { graphemeCount } from "@/lib/text";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -126,11 +128,12 @@ export function ContactFields({
       <div className="grid gap-4 sm:grid-cols-2">
       <div className="flex flex-col gap-2 sm:col-span-2">
         <Label htmlFor={nameId}>Name</Label>
-        <Input
+        <EmojiInput
           id={nameId}
+          label="Name"
           value={draft.name}
-          maxLength={NAME_MAX}
-          onChange={(event) => set("name", event.target.value)}
+          max={NAME_MAX}
+          onValueChange={(value) => set("name", value)}
           placeholder="Ada Lovelace"
           autoComplete="name"
         />
@@ -139,22 +142,24 @@ export function ContactFields({
         <Label htmlFor={jobId}>
           Job title <span className="font-normal text-muted-foreground">(optional)</span>
         </Label>
-        <Input
+        <EmojiInput
           id={jobId}
+          label="Job title"
           value={draft.jobTitle}
-          maxLength={JOB_TITLE_MAX}
-          onChange={(event) => set("jobTitle", event.target.value)}
+          max={JOB_TITLE_MAX}
+          onValueChange={(value) => set("jobTitle", value)}
           placeholder={draft.hints?.jobTitle ?? "Head of design"}
           autoComplete="organization-title"
         />
       </div>
       <div className="flex flex-col gap-2">
         <Label htmlFor={orgId}>Organization</Label>
-        <Input
+        <EmojiInput
           id={orgId}
+          label="Organization"
           value={draft.org}
-          maxLength={ORG_MAX}
-          onChange={(event) => set("org", event.target.value)}
+          max={ORG_MAX}
+          onValueChange={(value) => set("org", value)}
           autoComplete="organization"
         />
       </div>
@@ -162,11 +167,12 @@ export function ContactFields({
         <Label htmlFor={pronounsId}>
           Pronouns <span className="font-normal text-muted-foreground">(optional)</span>
         </Label>
-        <Input
+        <EmojiInput
           id={pronounsId}
+          label="Pronouns"
           value={draft.pronouns}
-          maxLength={PRONOUNS_MAX}
-          onChange={(event) => set("pronouns", event.target.value)}
+          max={PRONOUNS_MAX}
+          onValueChange={(value) => set("pronouns", value)}
           placeholder="she/her"
           autoComplete="off"
         />
@@ -284,14 +290,15 @@ export function ContactFields({
             Note <span className="font-normal text-muted-foreground">(optional)</span>
           </Label>
           <span className="text-xs tabular-nums text-muted-foreground">
-            {draft.note.length} / {NOTE_MAX}
+            {graphemeCount(draft.note)} / {NOTE_MAX}
           </span>
         </div>
-        <Textarea
+        <EmojiTextarea
           id={noteId}
+          label="Note"
           value={draft.note}
-          maxLength={NOTE_MAX}
-          onChange={(event) => set("note", event.target.value)}
+          max={NOTE_MAX}
+          onValueChange={(value) => set("note", value)}
           placeholder="Happy to talk about print, type and small presses."
           rows={3}
           className="min-h-20"
@@ -538,11 +545,12 @@ function ExtraLinks({
                       <div className="grid gap-2 pt-2 sm:grid-cols-2">
                         <div className="flex flex-col gap-2">
                           <Label htmlFor={labelId}>Label</Label>
-                          <Input
+                          <EmojiInput
                             id={labelId}
+                            label="Link label"
                             value={row.label}
-                            maxLength={LABEL_MAX}
-                            onChange={(event) => update(row.key, { label: event.target.value })}
+                            max={LABEL_MAX}
+                            onValueChange={(label) => update(row.key, { label })}
                             placeholder={row.hint?.label ?? "Book a call"}
                             autoComplete="off"
                           />

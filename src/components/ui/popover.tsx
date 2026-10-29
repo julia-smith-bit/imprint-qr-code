@@ -29,7 +29,13 @@ export function Popover({
   className?: string;
 } & Pick<
   ComponentProps<typeof PopoverPrimitive.Content>,
-  "side" | "align" | "sideOffset" | "aria-label" | "aria-labelledby" | "onOpenAutoFocus"
+  | "side"
+  | "align"
+  | "sideOffset"
+  | "aria-label"
+  | "aria-labelledby"
+  | "onOpenAutoFocus"
+  | "onCloseAutoFocus"
 >) {
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={onOpenChange}>

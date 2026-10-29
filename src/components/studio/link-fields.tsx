@@ -13,8 +13,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { EmojiInput, EmojiTextarea } from "@/components/studio/emoji-field";
+import { graphemeCount } from "@/lib/text";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import {
   BIO_MAX,
   COVER_UPLOAD,
@@ -49,7 +50,7 @@ import {
   FoldSection,
 } from "@/components/studio/fold-section";
 import { itemProblem, itemSummary, itemsSummary, problemsSummary } from "@/lib/studio-summary";
-import type { SyncStatus } from "@/components/studio/use-creation-sync";
+import type { SaveStatus } from "@/components/studio/use-creation-save";
 
 /** The studio offers what the free plan allows (the server checks again). */
 const LIMITS = FREE_ENTITLEMENTS;
@@ -75,7 +76,7 @@ export function LinkFields({
 }: {
   draft: LinksDraft;
   onChange: (update: (draft: LinksDraft) => LinksDraft) => void;
-  status: SyncStatus;
+  status: SaveStatus;
 }) {
   const titleId = useId();
   const bioId = useId();
@@ -164,14 +165,12 @@ export function LinkFields({
 
         <div className="flex flex-col gap-2">
           <Label htmlFor={titleId}>Page title</Label>
-          <Input
+          <EmojiInput
             id={titleId}
+            label="Page title"
             value={draft.title}
-            maxLength={TITLE_MAX}
-            onChange={(event) => {
-              const title = event.target.value;
-              onChange((current) => ({ ...current, title }));
-            }}
+            max={TITLE_MAX}
+            onValueChange={(title) => onChange((current) => ({ ...current, title }))}
             placeholder="Spring catalogs"
             autoComplete="off"
           />
@@ -183,17 +182,15 @@ export function LinkFields({
               Bio <span className="font-normal text-muted-foreground">(optional)</span>
             </Label>
             <span className="text-xs tabular-nums text-muted-foreground">
-              {draft.bio.length} / {BIO_MAX}
+              {graphemeCount(draft.bio)} / {BIO_MAX}
             </span>
           </div>
-          <Textarea
+          <EmojiTextarea
             id={bioId}
+            label="Bio"
             value={draft.bio}
-            maxLength={BIO_MAX}
-            onChange={(event) => {
-              const bio = event.target.value;
-              onChange((current) => ({ ...current, bio }));
-            }}
+            max={BIO_MAX}
+            onValueChange={(bio) => onChange((current) => ({ ...current, bio }))}
             placeholder="Everything we make this season, in one place."
             rows={3}
             className="min-h-20"
@@ -320,11 +317,12 @@ export function LinkFields({
                           <>
                             <div className="flex flex-col gap-2">
                               <Label htmlFor={labelId}>Label</Label>
-                              <Input
+                              <EmojiInput
                                 id={labelId}
+                                label="Link label"
                                 value={row.label}
-                                maxLength={LABEL_MAX}
-                                onChange={(event) => updateRow(row.key, { label: event.target.value })}
+                                max={LABEL_MAX}
+                                onValueChange={(label) => updateRow(row.key, { label })}
                                 placeholder={row.hint?.label ?? "Summer catalog"}
                                 autoComplete="off"
                               />
@@ -353,11 +351,12 @@ export function LinkFields({
                         ) : row.type === "header" ? (
                           <div className="flex flex-col gap-2">
                             <Label htmlFor={textId}>Header</Label>
-                            <Input
+                            <EmojiInput
                               id={textId}
+                              label="Header"
                               value={row.text}
-                              maxLength={HEADER_MAX}
-                              onChange={(event) => updateRow(row.key, { text: event.target.value })}
+                              max={HEADER_MAX}
+                              onValueChange={(text) => updateRow(row.key, { text })}
                               placeholder="New this season"
                               autoComplete="off"
                             />
@@ -367,14 +366,15 @@ export function LinkFields({
                             <div className="flex items-baseline justify-between gap-3">
                               <Label htmlFor={textId}>Text</Label>
                               <span className="text-xs tabular-nums text-muted-foreground">
-                                {row.text.length} / {TEXT_BLOCK_MAX}
+                                {graphemeCount(row.text)} / {TEXT_BLOCK_MAX}
                               </span>
                             </div>
-                            <Textarea
+                            <EmojiTextarea
                               id={textId}
+                              label="Text block"
                               value={row.text}
-                              maxLength={TEXT_BLOCK_MAX}
-                              onChange={(event) => updateRow(row.key, { text: event.target.value })}
+                              max={TEXT_BLOCK_MAX}
+                              onValueChange={(text) => updateRow(row.key, { text })}
                               placeholder={row.hint?.text ?? "Open Tuesday to Sunday, 8 am to 4 pm."}
                               rows={3}
                               className="min-h-20"
@@ -467,12 +467,12 @@ function RowButton({
 }
 
 function coverStatus(row: ItemRow, saving: boolean): string {
-  if (row.image.upload) return "Your cover · saving";
+  if (row.image.upload) return saving ? "Your cover · saving" : "Your cover · not saved yet";
   if (row.imageSource === "upload" && row.image.id) return "Your cover";
   if (row.imageSource === "none") return "No cover";
   const url = normalizeLinkUrl(row.url);
   if (!url) return "Add an address to find a cover";
-  if (row.previewFor !== url) return saving ? "Finding a cover…" : "A cover is found when it saves";
+  if (row.previewFor !== url) return saving ? "Finding a cover…" : "A cover is found when you save";
   if (row.image.id) return "Cover found automatically";
   return "No cover found. Upload the first page or a photo.";
 }

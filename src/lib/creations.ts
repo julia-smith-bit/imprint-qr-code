@@ -1,6 +1,7 @@
 import { EMAIL_PATTERN, URL_MAX, normalizeLinkUrl } from "./addresses.ts";
 import { FREE_ENTITLEMENTS, type Entitlements } from "./entitlements.ts";
 import { isImageId } from "./images.ts";
+import { clipGraphemes, normalizeText } from "./text.ts";
 import type { VCardPayload } from "./qr.ts";
 import {
   parseSocials,
@@ -161,21 +162,20 @@ export function linkHost(url: string): string {
 }
 
 export function cleanLabel(value: string): string {
-  return value.replace(/[\r\n\u0000]/g, " ").replace(/\s+/g, " ").trim();
+  return normalizeText(value).replace(/[\r\n\u0000]/g, " ").replace(/\s+/g, " ").trim();
 }
 
 /** Plain text that keeps line breaks (at most one blank line), drops controls. */
 export function cleanText(value: string, max: number): string {
-  return value
+  const cleaned = normalizeText(value)
     .replace(/\r\n?/g, "\n")
     .replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " ")
     .split("\n")
     .map((line) => line.replace(/\s+/g, " ").trim())
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
-    .trim()
-    .slice(0, max)
     .trim();
+  return clipGraphemes(cleaned, max).trim();
 }
 
 export function cleanBio(value: string): string {
@@ -239,7 +239,7 @@ export function sanitizeLinksPage(
   const entitlements = options.entitlements ?? FREE_ENTITLEMENTS;
   const newId = options.newId ?? (() => randomId(ITEM_ID_LENGTH));
   const reading = options.mode === "read";
-  const title = cleanLabel(String(input.title ?? "")).slice(0, TITLE_MAX);
+  const title = clipGraphemes(cleanLabel(String(input.title ?? "")), TITLE_MAX);
   const bio = cleanBio(String(input.bio ?? ""));
   const rows: readonly ItemDraft[] = Array.isArray(input.items)
     ? input.items
@@ -268,7 +268,7 @@ export function sanitizeLinksPage(
     if (row.type === "header" || row.type === "text") {
       const header = row.type === "header";
       const text = header
-        ? cleanLabel(String(row.text ?? "")).slice(0, HEADER_MAX)
+        ? clipGraphemes(cleanLabel(String(row.text ?? "")), HEADER_MAX)
         : cleanText(String(row.text ?? ""), TEXT_BLOCK_MAX);
       if (!text) continue;
       const count = header ? (headers += 1) : (texts += 1);
@@ -287,7 +287,7 @@ export function sanitizeLinksPage(
     }
 
     const link = row as LinkDraft;
-    const label = cleanLabel(String(link.label ?? "")).slice(0, LABEL_MAX);
+    const label = clipGraphemes(cleanLabel(String(link.label ?? "")), LABEL_MAX);
     const rawUrl = String(link.url ?? "").trim();
     if (!label && !rawUrl) continue;
     if (!label || !rawUrl) {
@@ -403,10 +403,10 @@ export function sanitizeContact(input: ContactInput, options: SanitizeOptions = 
   const reading = options.mode === "read";
   const fail = (error: string): ContactSanitize => ({ state: "invalid", error });
 
-  const name = cleanLabel(String(input.name ?? "")).slice(0, NAME_MAX);
-  const org = cleanLabel(String(input.org ?? "")).slice(0, ORG_MAX);
-  const pronouns = cleanLabel(String(input.pronouns ?? "")).slice(0, PRONOUNS_MAX);
-  const jobTitle = cleanLabel(String(input.jobTitle ?? "")).slice(0, JOB_TITLE_MAX);
+  const name = clipGraphemes(cleanLabel(String(input.name ?? "")), NAME_MAX);
+  const org = clipGraphemes(cleanLabel(String(input.org ?? "")), ORG_MAX);
+  const pronouns = clipGraphemes(cleanLabel(String(input.pronouns ?? "")), PRONOUNS_MAX);
+  const jobTitle = clipGraphemes(cleanLabel(String(input.jobTitle ?? "")), JOB_TITLE_MAX);
   const note = cleanText(String(input.note ?? ""), NOTE_MAX);
   const address = cleanAddress(String(input.address ?? ""));
   const rawWebsite = String(input.website ?? "").trim();
@@ -465,7 +465,7 @@ export function sanitizeContact(input: ContactInput, options: SanitizeOptions = 
 
   const links: ContactLink[] = [];
   for (const row of Array.isArray(input.links) ? input.links : []) {
-    const label = cleanLabel(String(row?.label ?? "")).slice(0, LABEL_MAX);
+    const label = clipGraphemes(cleanLabel(String(row?.label ?? "")), LABEL_MAX);
     const rawUrl = String(row?.url ?? "").trim();
     if (!label && !rawUrl) continue;
     if (!label || !rawUrl) {

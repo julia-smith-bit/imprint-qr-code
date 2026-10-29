@@ -20,17 +20,21 @@ import {
 } from "motion/react";
 import {
   ChartColumn,
+  Check,
   CircleEllipsis,
   ExternalLink,
   FolderOpen,
+  LoaderCircle,
   Palette,
   PenLine,
   Plus,
   QrCode,
+  Save,
+  Undo2,
   type LucideIcon,
 } from "lucide-react";
 import { Popover } from "@/components/ui/popover";
-import type { SyncStatus } from "@/components/studio/use-creation-sync";
+import type { SaveStatus } from "@/components/studio/use-creation-save";
 import { panelId, tabId, type FormTab } from "@/components/studio/studio-tabs";
 import { cn } from "@/lib/utils";
 
@@ -87,9 +91,10 @@ function useTypingOnTouch(): boolean {
 
 /**
  * The studio's floating dock (the Aceternity pattern): Content, Style and QR
- * code are tabs; Actions opens the page's actions above it. Each item is a
- * big icon with its name underneath. On a mouse the icons swell as the
- * pointer nears; on phones it is a bar along the bottom.
+ * code are tabs; Save saves the page (a dot means unsaved edits); Actions
+ * opens the page's actions above it. Each item is a big icon with its name
+ * underneath. On a mouse the icons swell as the pointer nears; on phones it
+ * is a bar along the bottom.
  */
 export function StudioDock({
   baseId,
@@ -98,6 +103,9 @@ export function StudioDock({
   pageUrl,
   pageId,
   status,
+  dirty,
+  onSave,
+  onDiscard,
   onNewPage,
 }: {
   baseId: string;
@@ -105,7 +113,11 @@ export function StudioDock({
   onTab: (tab: FormTab) => void;
   pageUrl: string | null;
   pageId: string | null;
-  status: SyncStatus;
+  status: SaveStatus;
+  /** Edits not saved yet. */
+  dirty: boolean;
+  onSave: () => void;
+  onDiscard: () => void;
   onNewPage: () => void;
 }) {
   const mouseX = useMotionValue(Infinity);
@@ -191,6 +203,7 @@ export function StudioDock({
           })}
         </div>
         <span aria-hidden className="studio-dock-divider" />
+        <SaveItem mouseX={mouseX} status={status} dirty={dirty} saved={Boolean(pageUrl)} onSave={onSave} />
         <ActionsMenu
           anchor={navRef}
           open={menuOpen}
@@ -199,6 +212,8 @@ export function StudioDock({
           pageUrl={pageUrl}
           pageId={pageId}
           status={status}
+          dirty={dirty}
+          onDiscard={onDiscard}
           onNewPage={onNewPage}
         />
       </nav>
@@ -211,6 +226,8 @@ function DockItem({
   Icon,
   label,
   active,
+  badge = false,
+  spin = false,
   className,
   ref,
   ...props
@@ -219,6 +236,9 @@ function DockItem({
   Icon: LucideIcon;
   label: string;
   active: boolean;
+  /** A dot on the icon (unsaved edits). */
+  badge?: boolean;
+  spin?: boolean;
 }) {
   const box = useRef<HTMLSpanElement>(null);
   const distance = useTransform(mouseX, (x) => {
@@ -242,19 +262,65 @@ function DockItem({
       )}
     >
       <m.span ref={box} style={{ width: boxSize, height: boxSize }} className="studio-dock-bubble">
-        <m.span style={{ width: iconSize, height: iconSize }} className="flex [&_svg]:size-full">
+        <m.span
+          style={{ width: iconSize, height: iconSize }}
+          className={cn("flex [&_svg]:size-full", spin && "[&_svg]:animate-spin")}
+        >
           <Icon aria-hidden strokeWidth={1.75} />
         </m.span>
+        {badge ? <span aria-hidden className="studio-dock-badge" /> : null}
       </m.span>
       <span className={cn("text-xs leading-none", active ? "font-semibold" : "font-medium")}>{label}</span>
     </button>
   );
 }
 
-function statusLine(status: SyncStatus, saved: boolean): string {
+/**
+ * Save, with the page's state in it: a dot for unsaved edits, a spinner while
+ * saving, a check once everything is saved (then it has nothing to do).
+ */
+function SaveItem({
+  mouseX,
+  status,
+  dirty,
+  saved,
+  onSave,
+}: {
+  mouseX: MotionValue<number>;
+  status: SaveStatus;
+  dirty: boolean;
+  saved: boolean;
+  onSave: () => void;
+}) {
+  const saving = status === "saving";
+  const done = saved && !dirty && !saving;
+  return (
+    <DockItem
+      mouseX={mouseX}
+      Icon={saving ? LoaderCircle : done ? Check : Save}
+      spin={saving}
+      badge={dirty && !saving}
+      label={saving ? "Saving" : done ? "Saved" : "Save"}
+      active={false}
+      aria-label={
+        saving ? "Saving" : done ? "Saved, no changes" : dirty && saved ? "Save changes" : "Save page"
+      }
+      aria-keyshortcuts="Control+S Meta+S"
+      aria-disabled={done || saving ? "true" : undefined}
+      title="Save (Ctrl+S / ⌘S)"
+      className={cn(dirty && !saving && "text-foreground", done && "cursor-default")}
+      onClick={() => {
+        if (!done && !saving) onSave();
+      }}
+    />
+  );
+}
+
+function statusLine(status: SaveStatus, saved: boolean, dirty: boolean): string {
   if (status === "saving") return "Saving…";
   if (status === "error") return "Not saved: see the message above.";
-  return saved ? "Saved. The mark opens this page." : "Not saved yet.";
+  if (!saved) return "Not saved yet.";
+  return dirty ? "Unsaved changes." : "All changes saved. The mark opens this page.";
 }
 
 /** Actions for the page, in a popover above the dock. */
@@ -266,6 +332,8 @@ function ActionsMenu({
   pageUrl,
   pageId,
   status,
+  dirty,
+  onDiscard,
   onNewPage,
 }: {
   /** The dock: the popover sits above it, not above the (growing) Actions icon. */
@@ -275,7 +343,9 @@ function ActionsMenu({
   mouseX: MotionValue<number>;
   pageUrl: string | null;
   pageId: string | null;
-  status: SyncStatus;
+  status: SaveStatus;
+  dirty: boolean;
+  onDiscard: () => void;
   onNewPage: () => void;
 }) {
   const titleId = useId();
@@ -329,7 +399,7 @@ function ActionsMenu({
         <p id={titleId} className="text-sm font-medium text-foreground">
           Page actions
         </p>
-        <p className="text-xs text-muted-foreground">{statusLine(status, saved)}</p>
+        <p className="text-xs text-muted-foreground">{statusLine(status, saved, dirty)}</p>
       </div>
       <ul ref={listRef} className="flex flex-col gap-0.5" onKeyDown={onListKey}>
         <li>
@@ -375,6 +445,29 @@ function ActionsMenu({
           >
             <ActionBody Icon={Plus} label="Start new page" hint="Clear the editor for a new page" />
           </button>
+        </li>
+        <li>
+          {dirty && status !== "saving" ? (
+            <button
+              type="button"
+              data-action=""
+              className={ACTION_CLASS}
+              onClick={() => {
+                close();
+                onDiscard();
+              }}
+            >
+              <ActionBody
+                Icon={Undo2}
+                label="Discard changes"
+                hint={saved ? "Back to the last saved version" : "Clear what isn't saved"}
+              />
+            </button>
+          ) : (
+            <button type="button" data-action="" aria-disabled="true" className={ACTION_CLASS}>
+              <ActionBody Icon={Undo2} label="Discard changes" hint="No unsaved changes" disabled />
+            </button>
+          )}
         </li>
         <li>
           <Link to="/library" data-action="" className={ACTION_CLASS} onClick={close}>

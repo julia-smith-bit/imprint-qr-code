@@ -7,3 +7,4 @@ dist
 .env
 .playwright-mcp
 .node_modules.lock
+public/emoji

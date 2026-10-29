@@ -64,6 +64,33 @@ describe("sanitizeLinksPage", () => {
     assert.equal(result.data.links[1]?.imageId, null);
   });
 
+  it("counts an emoji as one character and never cuts one in half", () => {
+    const family = "👨‍👩‍👧‍👦";
+    const result = sanitizeLinksPage({
+      title: family.repeat(60),
+      items: [
+        { type: "link", label: `${"a".repeat(39)}${family}x`, url: "a.example" },
+        { type: "header", text: `Shop 🛍️ now` },
+      ],
+    });
+    assert.equal(result.state, "ready");
+    if (result.state !== "ready") return;
+    assert.equal(result.title, family.repeat(48));
+    assert.equal(result.data.links[0]?.label, `${"a".repeat(39)}${family}`);
+    const header = result.data.items.find((item) => item.type === "header");
+    assert.equal(header && "text" in header ? header.text : null, "Shop 🛍️ now");
+    // Round-trips through stored JSON unchanged.
+    const reread = parseLinksData(serializeLinksData(result.data));
+    assert.equal(reread.links[0]?.label, `${"a".repeat(39)}${family}`);
+  });
+
+  it("drops half an emoji instead of storing a broken character", () => {
+    const result = sanitizeLinksPage({ title: "Hi \uD83D", links: [{ label: "A", url: "a.example" }] });
+    assert.equal(result.state, "ready");
+    if (result.state !== "ready") return;
+    assert.equal(result.title, "Hi");
+  });
+
   it("is empty when nothing is filled in", () => {
     assert.deepEqual(sanitizeLinksPage({ title: "", links: [{ label: "", url: "" }] }), {
       state: "empty",

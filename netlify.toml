@@ -5,3 +5,10 @@
 [build.environment]
   NODE_VERSION = "22"
   VITE_AUTH_ENABLED = "false"
+
+# The emoji picker's data (scripts/copy-emoji-data.mjs): cached a day, then
+# rechecked by ETag.
+[[headers]]
+  for = "/emoji/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"

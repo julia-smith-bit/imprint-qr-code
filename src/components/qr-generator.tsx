@@ -52,6 +52,7 @@ import {
   checkLinksDraft,
   contactDraftFromTemplate,
   contactRequest,
+  draftSignature,
   draftsFromCreation,
   emptyContactDraft,
   emptyLinksDraft,
@@ -65,7 +66,18 @@ import {
   type ContactDraft,
   type LinksDraft,
 } from "@/components/studio/drafts";
-import { useCreationSync } from "@/components/studio/use-creation-sync";
+import { useCreationSave } from "@/components/studio/use-creation-save";
+import {
+  deleteLocalDraft,
+  localDraftKey,
+  pruneLocalDrafts,
+  readLocalDraft,
+  type LocalDraft,
+} from "@/components/studio/local-drafts";
+import { LeaveGuard } from "@/components/studio/leave-guard";
+import { RestoreBanner } from "@/components/studio/restore-banner";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { notify } from "@/lib/toast";
 import { LinkFields } from "@/components/studio/link-fields";
 import { ContactFields } from "@/components/studio/contact-fields";
 import { PageStatus, PasscodeCallout } from "@/components/studio/page-status";
@@ -193,6 +205,18 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
   const [account, setAccount] = useState<Account>(undefined);
   const [hadLibrary, setHadLibrary] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // An edit link (/?edit=<id>) is loading: no backups are offered until it's in.
+  const [loading, setLoading] = useState(Boolean(editId));
+  const [linksBackup, setLinksBackup] = useState<LocalDraft<LinksDraft> | null>(null);
+  const [contactBackup, setContactBackup] = useState<LocalDraft<ContactDraft> | null>(null);
+  /** Unsaved edits are in the way of starting a new page: ask first. */
+  const [confirmNew, setConfirmNew] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const claimRef = useRef<HTMLDivElement>(null);
+  /** Lets the studio navigate without the unsaved-changes prompt. */
+  const bypassLeave = useRef(false);
+  /** Save as soon as the account the creator is making exists. */
+  const saveAfterAccount = useRef(false);
 
   const onAccount = useCallback((result: AccountCreated) => {
     setAccount({ username: result.username });
@@ -200,10 +224,30 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
       setPasscode({ passcode: result.passcode, username: result.username });
     }
     writeFlag(HAD_LIBRARY_KEY);
+    saveAfterAccount.current = true;
   }, []);
 
   const canSave = Boolean(account?.username);
-  const linksSync = useCreationSync({
+  // Backups are per account; unknown until the session check is back.
+  const owner = account === undefined ? undefined : (account?.username ?? null);
+
+  /** Save pressed before there's an account: the username step comes first. */
+  function needsAccount() {
+    notify.info("Choose a username to save", {
+      description: "Your page saves as soon as you have one.",
+    });
+    claimRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    claimRef.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+  }
+
+  /** Signed out mid-edit: keep the edits here, then unlock. */
+  async function unlock() {
+    await Promise.all([linksSave.backupNow(), contactSave.backupNow()]);
+    bypassLeave.current = true;
+    void navigate({ to: "/library" });
+  }
+
+  const linksSave = useCreationSave({
     active: kind === "links",
     canSave,
     draft: linksDraft,
@@ -214,8 +258,11 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     check: checkLinksDraft,
     request: linksRequest,
     merge: mergeLinksResult,
+    backupKey: owner === undefined ? null : localDraftKey(owner, "links", linksId),
+    onNeedsAccount: needsAccount,
+    onUnlock: () => void unlock(),
   });
-  const contactSync = useCreationSync({
+  const contactSave = useCreationSave({
     active: kind === "vcard",
     canSave,
     draft: contactDraft,
@@ -226,7 +273,11 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     check: checkContactDraft,
     request: contactRequest,
     merge: mergeContactResult,
+    backupKey: owner === undefined ? null : localDraftKey(owner, "contact", contactId),
+    onNeedsAccount: needsAccount,
+    onUnlock: () => void unlock(),
   });
+  const anyDirty = linksSave.dirty || contactSave.dirty;
 
   const pageKind = pageKindOf(kind);
   const pageId = pageKind === "links" ? linksId : pageKind === "contact" ? contactId : null;
@@ -276,28 +327,42 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
       .catch(() => setAccount(null));
   }, []);
 
-  // /?edit=<id> (from My creations): load that page into its tab.
-  useEffect(() => {
-    if (!editId) return;
-    let cancelled = false;
-    setLoadError(null);
-    void getCreationForEdit({ data: { id: editId } })
-      .then((creation) => {
-        if (cancelled) return;
+  /** Opens a saved page in its tab, as the server holds it now. */
+  const loadPage = useCallback(
+    (id: string, isCancelled: () => boolean = () => false) =>
+      getCreationForEdit({ data: { id } }).then((creation) => {
+        if (isCancelled()) return;
         const loaded = draftsFromCreation(creation);
         foldLoadedCards(loaded.draft);
         if (loaded.kind === "links") {
           setLinksGen((value) => value + 1);
           setLinksDraft(loaded.draft);
           setLinksId(creation.id);
+          linksSave.reset(loaded.draft, creation.revision);
           setKind("links");
         } else {
           setContactGen((value) => value + 1);
           setContactDraft(loaded.draft);
           setContactId(creation.id);
+          contactSave.reset(loaded.draft, creation.revision);
           setKind("vcard");
         }
-      })
+      }),
+    // reset is stable; the hooks' other parts aren't used here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  // /?edit=<id> (from My creations): load that page into its tab.
+  useEffect(() => {
+    if (!editId) {
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setLoadError(null);
+    void loadPage(editId, () => cancelled)
       .catch((error: unknown) => {
         if (cancelled) return;
         setLoadError(
@@ -305,11 +370,94 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
             ? error.message
             : "Could not open that page for editing.",
         );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [editId]);
+  }, [editId, loadPage]);
+
+  /** The page changed elsewhere: drop these edits and open the saved version. */
+  function reloadPage() {
+    const id = pageKind === "links" ? linksId : contactId;
+    if (!id) return;
+    (pageKind === "links" ? linksSave : contactSave).forgetBackup();
+    void notify.promise(loadPage(id), {
+      loading: "Loading the latest version…",
+      success: { title: "Latest version loaded" },
+      error: (error: unknown) => ({
+        title: "Could not load the page",
+        description: error instanceof Error ? error.message : undefined,
+      }),
+    });
+  }
+
+  // Edits kept on this device from an earlier visit: offer them back.
+  const linksDraftRef = useRef(linksDraft);
+  linksDraftRef.current = linksDraft;
+  const contactDraftRef = useRef(contactDraft);
+  contactDraftRef.current = contactDraft;
+  useEffect(() => {
+    if (!pageKind || owner === undefined || loading) return;
+    let cancelled = false;
+    if (pageKind === "links") {
+      setLinksBackup(null);
+      void readLocalDraft<LinksDraft>(localDraftKey(owner, "links", linksId)).then((backup) => {
+        if (cancelled || !backup) return;
+        const differs =
+          draftSignature(backup.draft, linksRequest) !==
+          draftSignature(linksDraftRef.current, linksRequest);
+        if (differs) setLinksBackup(backup);
+      });
+    } else {
+      setContactBackup(null);
+      void readLocalDraft<ContactDraft>(localDraftKey(owner, "contact", contactId)).then(
+        (backup) => {
+          if (cancelled || !backup) return;
+          const differs =
+            draftSignature(backup.draft, contactRequest) !==
+            draftSignature(contactDraftRef.current, contactRequest);
+          if (differs) setContactBackup(backup);
+        },
+      );
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [pageKind, owner, loading, linksId, contactId]);
+
+  useEffect(() => {
+    void pruneLocalDrafts();
+  }, []);
+
+  // The account was just made (Save pressed, or the username step finished): save.
+  useEffect(() => {
+    if (!canSave || !saveAfterAccount.current) return;
+    saveAfterAccount.current = false;
+    if (pageKind === "links") void linksSave.save();
+    else if (pageKind === "contact") void contactSave.save();
+    // Only when an account appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canSave]);
+
+  // Ctrl+S / ⌘S saves the page being edited.
+  const activeSave = pageKind === "links" ? linksSave.save : pageKind === "contact" ? contactSave.save : null;
+  const activeSaveRef = useRef(activeSave);
+  activeSaveRef.current = activeSave;
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "s") return;
+      const save = activeSaveRef.current;
+      if (!save) return;
+      event.preventDefault();
+      void save();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     const payload = content;
@@ -388,33 +536,66 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     setBgDraft(nextBg);
   }
 
-  function startNewPage() {
-    if (pageKind === "links") {
-      setLinksGen((value) => value + 1);
-      setLinksDraft(emptyLinksDraft());
-      setLinksId(null);
-    } else if (pageKind === "contact") {
-      setContactGen((value) => value + 1);
-      setContactDraft(emptyContactDraft());
-      setContactId(null);
-    }
-    if (editId) void navigate({ to: "/", search: {} });
-  }
-
-  /** A template for the new page; asks first if anything has been typed. */
-  function applyTemplate(template: Template) {
-    const blank =
-      template.kind === "links" ? isBlankLinksDraft(linksDraft) : isBlankContactDraft(contactDraft);
-    if (
-      !blank &&
-      !window.confirm(
-        `Start from the ${template.name} template? What you've added to this page will be replaced.`,
-      )
-    ) {
+  /** Clears the editor for a new page (unsaved edits ask first). */
+  function startNewPage(force = false) {
+    const save = pageKind === "links" ? linksSave : pageKind === "contact" ? contactSave : null;
+    if (!save) return;
+    if (save.dirty && !force) {
+      setConfirmNew(true);
       return;
     }
-    if (template.kind === "links") setLinksDraft(linksDraftFromTemplate(template));
-    else setContactDraft(contactDraftFromTemplate(template));
+    save.forgetBackup();
+    if (pageKind === "links") {
+      const blank = emptyLinksDraft();
+      setLinksGen((value) => value + 1);
+      setLinksDraft(blank);
+      setLinksId(null);
+      linksSave.reset(blank, null);
+      setLinksBackup(null);
+    } else {
+      const blank = emptyContactDraft();
+      setContactGen((value) => value + 1);
+      setContactDraft(blank);
+      setContactId(null);
+      contactSave.reset(blank, null);
+      setContactBackup(null);
+    }
+    if (editId) {
+      bypassLeave.current = true;
+      void navigate({ to: "/", search: {} }).finally(() => {
+        bypassLeave.current = false;
+      });
+    }
+  }
+
+  /**
+   * A template for the new page. Anything typed is replaced, with Undo on
+   * the toast instead of a question first.
+   */
+  function applyTemplate(template: Template) {
+    if (template.kind === "links") {
+      const previous = linksDraft;
+      const next = linksDraftFromTemplate(template);
+      setLinksDraft(next);
+      linksSave.reset(next, null);
+      if (!isBlankLinksDraft(previous)) {
+        notify.success(`${template.name} template applied`, {
+          description: "What you had added was replaced.",
+          action: { label: "Undo", onClick: () => setLinksDraft(previous) },
+        });
+      }
+    } else {
+      const previous = contactDraft;
+      const next = contactDraftFromTemplate(template);
+      setContactDraft(next);
+      contactSave.reset(next, null);
+      if (!isBlankContactDraft(previous)) {
+        notify.success(`${template.name} template applied`, {
+          description: "What you had added was replaced.",
+          action: { label: "Undo", onClick: () => setContactDraft(previous) },
+        });
+      }
+    }
   }
 
   function download(format: ExportFormat) {
@@ -434,17 +615,41 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
       return;
     }
     saveBlob(blobForFormat(format, dataUrl, svgMarkup), filename);
+    notify.success(`${format.toUpperCase()} downloaded`, { description: filename });
   }
 
-  const sync = pageKind === "links" ? linksSync : contactSync;
+  const sync = pageKind === "links" ? linksSave : contactSave;
+  const backup = pageKind === "links" ? linksBackup : pageKind === "contact" ? contactBackup : null;
   const showWelcomeBack =
     pageKind !== null && !pageId && account === null && hadLibrary && !passcode;
-  const draftReady =
-    pageKind === "links"
-      ? checkLinksDraft(linksDraft).state === "ready"
-      : pageKind === "contact"
-        ? checkContactDraft(contactDraft).state === "ready"
-        : false;
+  const draftReady = pageKind !== null && sync.ready;
+
+  function restoreBackup() {
+    if (pageKind === "links" && linksBackup) {
+      linksSave.restore(linksBackup.draft, linksBackup.baseRevision);
+      setLinksBackup(null);
+    } else if (pageKind === "contact" && contactBackup) {
+      contactSave.restore(contactBackup.draft, contactBackup.baseRevision);
+      setContactBackup(null);
+    }
+    notify.success("Unsaved changes restored", { description: "Save to put them on your page." });
+  }
+
+  function dismissBackup() {
+    if (!pageKind || owner === undefined) return;
+    void deleteLocalDraft(localDraftKey(owner, pageKind, pageId));
+    if (pageKind === "links") setLinksBackup(null);
+    else setContactBackup(null);
+  }
+
+  /** Save & leave (or & start over): every tab with edits. */
+  async function saveAll(): Promise<boolean> {
+    const results = await Promise.all([
+      linksSave.dirty ? linksSave.save() : true,
+      contactSave.dirty ? contactSave.save() : true,
+    ]);
+    return results.every(Boolean);
+  }
   // A page is ready to save but there's no account (or no username) yet.
   const claimMode =
     draftReady && account !== undefined && !account?.username
@@ -589,10 +794,29 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
             </div>
           ) : null}
 
+          {pageKind && backup ? (
+            <RestoreBanner
+              savedAt={backup.savedAt}
+              changedSince={
+                backup.baseRevision !== null &&
+                sync.revision() !== null &&
+                backup.baseRevision !== sync.revision()
+              }
+              onRestore={restoreBackup}
+              onDismiss={dismissBackup}
+            />
+          ) : null}
+
           {pageKind ? (
             <PageStatus
               status={sync.status}
+              dirty={sync.dirty}
+              ready={sync.ready}
               error={sync.error}
+              saveError={sync.saveError}
+              conflict={sync.conflict}
+              onReload={reloadPage}
+              onOverwrite={() => void sync.save({ overwrite: true })}
               note={sync.note}
               pageUrl={pageUrl}
               localOnly={pageUrl ? isLocalOrigin(pageUrl) : false}
@@ -625,7 +849,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
           ) : null}
 
           {kind === "links" && formTab === "content" ? (
-            <LinkFields draft={linksDraft} onChange={setLinksDraft} status={linksSync.status} />
+            <LinkFields draft={linksDraft} onChange={setLinksDraft} status={linksSave.status} />
           ) : null}
 
           {kind === "links" && formTab === "style" ? (
@@ -653,7 +877,9 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
           ) : null}
 
           {claimMode && formTab !== "qr" ? (
-            <ClaimUsername mode={claimMode} onDone={onAccount} />
+            <div ref={claimRef} className="scroll-mt-24">
+              <ClaimUsername mode={claimMode} onDone={onAccount} />
+            </div>
           ) : null}
 
           {showQrSettings ? (
@@ -924,9 +1150,72 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
           pageUrl={pageUrl}
           pageId={pageId}
           status={sync.status}
-          onNewPage={startNewPage}
+          dirty={sync.dirty}
+          onSave={() => void sync.save()}
+          onDiscard={() => setConfirmDiscard(true)}
+          onNewPage={() => startNewPage()}
         />
       ) : null}
+
+      <LeaveGuard
+        dirty={anyDirty}
+        bypass={bypassLeave}
+        onSave={saveAll}
+        onDiscard={() => {
+          linksSave.discard();
+          contactSave.discard();
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmNew}
+        onOpenChange={setConfirmNew}
+        title="Start a new page?"
+        description="This page has edits that aren't saved yet."
+        actions={[
+          {
+            label: "Discard edits",
+            destructive: true,
+            onClick: () => {
+              setConfirmNew(false);
+              startNewPage(true);
+            },
+          },
+          {
+            label: "Save first",
+            variant: "default",
+            onClick: () => {
+              setConfirmNew(false);
+              void sync.save().then((saved) => {
+                if (saved) startNewPage(true);
+              });
+            },
+          },
+        ]}
+      />
+
+      <ConfirmDialog
+        open={confirmDiscard}
+        onOpenChange={setConfirmDiscard}
+        title="Discard your changes?"
+        description={
+          pageId
+            ? "The page goes back to how it was last saved. Your live page doesn't change."
+            : "This page hasn't been saved, so the editor will be cleared."
+        }
+        actions={[
+          {
+            label: "Discard",
+            variant: "default",
+            destructive: true,
+            onClick: () => {
+              setConfirmDiscard(false);
+              sync.discard();
+              notify.info("Changes discarded");
+            },
+          },
+        ]}
+      />
     </div>
     </StudioMotion>
   );

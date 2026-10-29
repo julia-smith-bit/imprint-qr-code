@@ -4,7 +4,9 @@ import { format, formatDistanceToNow } from "date-fns";
 import { LifeBuoy, LogOut, Mail, RefreshCw, ShieldAlert } from "lucide-react";
 import { PasscodeConfirm } from "@/components/security/passcode-confirm";
 import { PasscodeCallout, RecoveryKeyCallout } from "@/components/studio/page-status";
+import { clearLocalDrafts } from "@/components/studio/local-drafts";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -17,6 +19,7 @@ import {
 } from "@/lib/account.functions";
 import type { SecurityEventKind } from "@/lib/account-security";
 import { addEmail, removeEmail, verifyEmail } from "@/lib/email.functions";
+import { notify } from "@/lib/toast";
 
 const EVENT_LABELS: Record<SecurityEventKind, string> = {
   passcode_replaced: "Passcode replaced",
@@ -53,6 +56,7 @@ export function SecurityPanel({ username }: { username: string | null }) {
   const [newRecoveryKey, setNewRecoveryKey] = useState<string | null>(null);
   const [emailDraft, setEmailDraft] = useState("");
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [confirmLock, setConfirmLock] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -79,12 +83,13 @@ export function SecurityPanel({ username }: { username: string | null }) {
   }
 
   async function lockEverywhere() {
-    const ok = window.confirm(
-      "Lock My creations on every device, this one included? You'll need your passcode to unlock again.",
-    );
-    if (!ok) return;
     await run(async () => {
       await lockAllDevices();
+      // This device is signed out too: unsaved studio edits kept here go.
+      await clearLocalDrafts();
+      notify.success("Locked on every device", {
+        description: "Unlock with your passcode to edit again.",
+      });
       await router.invalidate();
     }, "Could not lock your devices. Try again.");
   }
@@ -156,6 +161,9 @@ export function SecurityPanel({ username }: { username: string | null }) {
               void run(async () => {
                 await cancelRecovery();
                 await refresh();
+                notify.success("Recovery cancelled", {
+                  description: "Your passcode keeps working.",
+                });
               }, "Could not cancel the recovery. Try again.")
             }
           >
@@ -188,11 +196,28 @@ export function SecurityPanel({ username }: { username: string | null }) {
           variant="outline"
           size="sm"
           disabled={busy}
-          onClick={() => void lockEverywhere()}
+          onClick={() => setConfirmLock(true)}
         >
           <LogOut />
           Lock on all devices
         </Button>
+        <ConfirmDialog
+          open={confirmLock}
+          onOpenChange={setConfirmLock}
+          title="Lock every device?"
+          description="My creations locks everywhere, this device included. You'll need your passcode to unlock again."
+          cancelLabel="Cancel"
+          actions={[
+            {
+              label: "Lock all devices",
+              variant: "default",
+              onClick: () => {
+                setConfirmLock(false);
+                void lockEverywhere();
+              },
+            },
+          ]}
+        />
         {username ? (
           <Button
             type="button"
@@ -332,6 +357,7 @@ export function SecurityPanel({ username }: { username: string | null }) {
                 });
                 setSentTo(result.sentTo);
                 setAction("verify-email");
+                notify.info("Code sent", { description: `Check ${result.sentTo} for six digits.` });
                 void refresh();
               }}
             >
@@ -341,7 +367,12 @@ export function SecurityPanel({ username }: { username: string | null }) {
           {action === "verify-email" ? (
             <VerifyEmailForm
               sentTo={sentTo}
-              onVerified={finish}
+              onVerified={() => {
+                notify.success("Email confirmed", {
+                  description: "It now gets security alerts.",
+                });
+                finish();
+              }}
               onResend={() => setAction("add-email")}
               onCancel={() => setAction(null)}
             />
@@ -355,6 +386,7 @@ export function SecurityPanel({ username }: { username: string | null }) {
               onCancel={() => setAction(null)}
               onConfirm={async (passcode) => {
                 await removeEmail({ data: { proof: { passcode } } });
+                notify.success("Email removed");
                 finish();
               }}
             />

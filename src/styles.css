@@ -22,8 +22,8 @@
 @import "@fontsource/ibm-plex-mono/latin-ext-400.css";
 
 @theme {
-  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Instrument Serif", ui-serif, Georgia, "Times New Roman", serif;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  --font-display: "Instrument Serif", ui-serif, Georgia, "Times New Roman", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   --color-background: #f3efe8;
@@ -47,6 +47,10 @@
   /* Analytics series (validated pair: CVD-safe, >= 3:1 on card). */
   --color-chart-qr: #285fa0;
   --color-chart-link: #c8743a;
+  /* Toast outcomes (>= 4.5:1 on card), beside --color-destructive for errors. */
+  --color-success: #2e6a45;
+  --color-warning: #8a5a12;
+  --color-info: #285fa0;
 
   --radius-sm: 0.375rem;
   --radius-md: 0.625rem;
@@ -272,6 +276,42 @@
     background-color: color-mix(in oklab, var(--color-foreground) 16%, var(--color-well));
   }
 
+  /* Save: a dot while there are unsaved edits. */
+  .studio-dock-bubble {
+    position: relative;
+  }
+
+  .studio-dock-badge {
+    position: absolute;
+    top: 8%;
+    right: 8%;
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 9999px;
+    background-color: var(--color-warning);
+    box-shadow: 0 0 0 2px var(--color-card);
+    animation: badge-pop var(--duration-fast) var(--ease-smooth-out);
+  }
+
+  .studio-dock-item[aria-disabled="true"]:hover {
+    color: var(--color-muted-foreground);
+  }
+
+  /* The emoji button says no with a shake when its field is full. */
+  .emoji-trigger[data-full] {
+    color: var(--color-destructive);
+    animation: toast-shake 360ms ease-in-out;
+  }
+
+  /* Confirm dialogs (components/ui/confirm-dialog.tsx). */
+  .confirm-overlay[data-state="open"] {
+    animation: fade-in var(--duration-fast) var(--ease-out);
+  }
+
+  .confirm-dialog[data-state="open"] {
+    animation: dialog-in var(--duration-fast) var(--ease-smooth-out);
+  }
+
   .studio-dock-divider {
     align-self: stretch;
     width: 1px;
@@ -487,6 +527,330 @@
   }
 }
 
+/*
+ * Toasts (components/ui/toast.tsx). Base UI sets --toast-index, --toast-height,
+ * --toast-offset-y, --toast-frontmost-height and the swipe movement, plus
+ * data-expanded / -starting-style / -ending-style / -swipe-direction. They
+ * rise with a blur, stack with a peek, and fan out on hover or focus.
+ * --toast-dir is 1 when they sit at the bottom, -1 at the top.
+ */
+.toast-viewport {
+  --toast-dir: -1;
+  position: fixed;
+  z-index: 60;
+  top: max(0.75rem, env(safe-area-inset-top));
+  left: 50%;
+  translate: -50% 0;
+  width: min(24rem, calc(100vw - 1.5rem));
+}
+
+.toast {
+  --toast-gap: 0.625rem;
+  --toast-peek: 0.625rem;
+  --toast-behind: max(0.9, calc(1 - var(--toast-index) * 0.05));
+  --toast-front: var(--toast-frontmost-height, var(--toast-height));
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: calc(100 - var(--toast-index));
+  height: var(--toast-front);
+  border-radius: var(--radius-lg);
+  background: var(--color-card);
+  color: var(--color-card-foreground);
+  box-shadow: var(--shadow-border-hover);
+  transform-origin: top center;
+  transform: translateX(var(--toast-swipe-movement-x, 0px))
+    translateY(
+      calc(
+        var(--toast-swipe-movement-y, 0px) - var(--toast-dir) *
+          (var(--toast-index) * var(--toast-peek) + (1 - var(--toast-behind)) * var(--toast-front))
+      )
+    )
+    scale(var(--toast-behind));
+  transition:
+    transform 450ms var(--ease-smooth-out),
+    opacity 300ms var(--ease-out),
+    height 250ms var(--ease-out),
+    filter 300ms var(--ease-out);
+}
+
+/* Keeps the stack open while the pointer crosses the gap between toasts. */
+.toast::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  height: calc(var(--toast-gap) + 1px);
+}
+
+.toast[data-type="success"] {
+  --toast-tint: var(--color-success);
+}
+.toast[data-type="error"] {
+  --toast-tint: var(--color-destructive);
+}
+.toast[data-type="warning"] {
+  --toast-tint: var(--color-warning);
+}
+.toast[data-type="info"] {
+  --toast-tint: var(--color-info);
+}
+.toast[data-type="loading"] {
+  --toast-tint: var(--color-muted-foreground);
+}
+
+.toast[data-expanded] {
+  height: var(--toast-height);
+  transform: translateX(var(--toast-swipe-movement-x, 0px))
+    translateY(
+      calc(
+        var(--toast-swipe-movement-y, 0px) - var(--toast-dir) *
+          (var(--toast-offset-y, 0px) + var(--toast-index) * var(--toast-gap))
+      )
+    );
+}
+
+.toast[data-starting-style],
+.toast[data-ending-style]:not([data-swipe-direction]) {
+  opacity: 0;
+  filter: blur(6px);
+  transform: translateY(calc(var(--toast-dir) * 100%)) scale(0.92);
+}
+
+.toast[data-limited] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.toast[data-swiping] {
+  transition-duration: 0ms;
+}
+
+.toast[data-ending-style][data-swipe-direction] {
+  opacity: 0;
+}
+.toast[data-ending-style][data-swipe-direction="up"] {
+  transform: translateY(calc(var(--toast-swipe-movement-y, 0px) - 120%));
+}
+.toast[data-ending-style][data-swipe-direction="down"] {
+  transform: translateY(calc(var(--toast-swipe-movement-y, 0px) + 120%));
+}
+.toast[data-ending-style][data-swipe-direction="right"] {
+  transform: translateX(calc(var(--toast-swipe-movement-x, 0px) + 120%));
+}
+.toast[data-ending-style][data-swipe-direction="left"] {
+  transform: translateX(calc(var(--toast-swipe-movement-x, 0px) - 120%));
+}
+
+.toast-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  overflow: hidden;
+  padding: 0.875rem 0.625rem 1rem 0.875rem;
+  transition: opacity 250ms var(--ease-out);
+}
+.toast-content[data-behind] {
+  opacity: 0;
+}
+.toast-content[data-expanded] {
+  opacity: 1;
+}
+
+/* New words blur in when a toast changes (Saving… → Saved). */
+.toast-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding-top: 0.0625rem;
+  overflow-wrap: anywhere;
+  animation: toast-text-in 250ms var(--ease-out);
+}
+
+.toast-close {
+  display: flex;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  margin: -0.25rem -0.125rem 0 0;
+  border-radius: var(--radius-sm);
+  color: var(--color-muted-foreground);
+  transition:
+    background-color var(--duration-quick) var(--ease-out),
+    color var(--duration-quick) var(--ease-out);
+}
+.toast-close:hover {
+  background: var(--color-well);
+  color: var(--color-foreground);
+}
+
+.toast-icon {
+  display: flex;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+  margin-top: 0.0625rem;
+  color: var(--toast-tint);
+  animation: toast-icon-pop 350ms var(--ease-smooth-out);
+}
+.toast-icon[data-type="error"] {
+  animation:
+    toast-icon-pop 350ms var(--ease-smooth-out),
+    toast-shake 360ms 320ms ease-in-out;
+}
+.toast-icon svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.toast-icon .toast-icon-disc {
+  fill: currentColor;
+  stroke: none;
+  opacity: 0.14;
+}
+.toast-icon .toast-dot {
+  fill: currentColor;
+  stroke: none;
+}
+.toast-draw {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: toast-draw 380ms 120ms var(--ease-out) forwards;
+}
+.toast-spinner {
+  animation: toast-spin 0.8s linear infinite;
+}
+.toast-spinner circle {
+  stroke-dasharray: 40 100;
+  opacity: 0.8;
+}
+
+/* Time left: pauses while the stack is open (Base UI pauses the timer too). */
+.toast-progress {
+  position: absolute;
+  inset-inline: 0.875rem;
+  bottom: 0.375rem;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-foreground) 6%, transparent);
+  transition: opacity 250ms var(--ease-out);
+}
+.toast-content[data-behind] ~ .toast-progress {
+  opacity: 0;
+}
+.toast-content[data-expanded] ~ .toast-progress {
+  opacity: 1;
+}
+.toast-progress-bar {
+  height: 100%;
+  background: var(--toast-tint, var(--color-foreground));
+  opacity: 0.55;
+  transform-origin: left;
+  animation: toast-time linear forwards;
+}
+.toast[data-expanded] .toast-progress-bar {
+  animation-play-state: paused;
+}
+
+/* Desktops: bottom right, out of the way of the studio dock. */
+@media (min-width: 1024px) {
+  .toast-viewport {
+    --toast-dir: 1;
+    top: auto;
+    left: auto;
+    translate: none;
+    right: 1.5rem;
+    bottom: 1.5rem;
+    width: 22rem;
+  }
+
+  .toast {
+    top: auto;
+    bottom: 0;
+    transform-origin: bottom center;
+  }
+
+  .toast::after {
+    top: auto;
+    bottom: 100%;
+  }
+}
+
+@keyframes toast-text-in {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+  }
+}
+
+@keyframes toast-icon-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+@keyframes toast-shake {
+  25% {
+    translate: -2px 0;
+  }
+  50% {
+    translate: 2px 0;
+  }
+  75% {
+    translate: -1px 0;
+  }
+}
+
+@keyframes toast-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes toast-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@keyframes toast-time {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes badge-pop {
+  from {
+    transform: scale(0);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
 @keyframes rise-in {
   from {
     opacity: 0;
@@ -513,5 +877,20 @@
 
   .studio-dock-wrap {
     transition: none;
+  }
+
+  /* Toasts fade in place; the stack and swipes still work. */
+  .toast {
+    transition-property: opacity, height;
+  }
+
+  .toast-icon,
+  .toast-text {
+    animation: none;
+  }
+
+  .toast-draw {
+    animation: none;
+    stroke-dashoffset: 0;
   }
 }

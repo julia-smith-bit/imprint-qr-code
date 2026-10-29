@@ -71,7 +71,7 @@ describe("presets", () => {
       "--color-primary": "#1A1814",
       "--color-primary-foreground": "#FAF8F4",
       "--color-well": "#E8E2D6",
-      "--font-display": '"Instrument Serif", ui-serif, Georgia, "Times New Roman", serif',
+      "--font-display": '"Instrument Serif", ui-serif, Georgia, "Times New Roman", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", serif',
       "--tracking-display": "-0.03em",
       "--radius-lg": "1rem",
       "--radius-2xl": "2rem",
