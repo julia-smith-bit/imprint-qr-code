@@ -80,7 +80,7 @@ export default function EmojiPanel({
         <EmojiPicker.Search
           aria-label="Search emoji"
           placeholder="Search emoji"
-          className="h-10 min-w-0 flex-1 rounded-md border border-input bg-card px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+          className="emoji-search h-10 min-w-0 flex-1 rounded-md border border-input bg-card px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
         />
         <EmojiPicker.SkinTone emoji="✋">
           {({ skinTone, setSkinTone, skinToneVariations }) => {

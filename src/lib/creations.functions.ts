@@ -190,13 +190,15 @@ export const saveCreation = createServerFn({ method: "POST" })
     const entitlements = entitlementsFor(libraryId);
     // Counted per account in the database, so every function instance agrees.
     const { enforceLimit } = await import("@/lib/guard.server");
-    await enforceLimit("save", DB_LIMITS.save, "Too many saves. Wait a moment and try again.", libraryId);
-    await enforceLimit(
-      "save-daily",
-      DB_LIMITS.saveDaily,
-      "Too many saves today. Try again tomorrow.",
-      libraryId,
-    );
+    await Promise.all([
+      enforceLimit("save", DB_LIMITS.save, "Too many saves. Wait a moment and try again.", libraryId),
+      enforceLimit(
+        "save-daily",
+        DB_LIMITS.saveDaily,
+        "Too many saves today. Try again tomorrow.",
+        libraryId,
+      ),
+    ]);
     const baseRevision =
       typeof data.baseRevision === "number" && Number.isInteger(data.baseRevision)
         ? data.baseRevision
@@ -372,7 +374,17 @@ export const saveCreation = createServerFn({ method: "POST" })
       returning revision
     `;
     const revision = updated[0]?.revision;
-    if (revision === undefined) throw new Error(CONFLICT_MESSAGE);
+    if (revision === undefined) {
+      // Refused: the images this save stored (new uploads and covers, never
+      // ones the page already had) would be shown by nothing.
+      const added = referenced.filter((imageId) => !existing.has(imageId));
+      if (added.length > 0) {
+        await sql`
+          delete from images where creation_id = ${id} and id = any(${added}::text[])
+        `;
+      }
+      throw new Error(CONFLICT_MESSAGE);
+    }
     // Drop images this creation no longer shows (replaced or removed).
     await sql`
       delete from images

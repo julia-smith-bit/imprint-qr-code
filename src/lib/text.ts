@@ -55,11 +55,14 @@ export function clipGraphemes(value: string, max: number): string {
   return out;
 }
 
-/** Lone surrogates (half an emoji) would be stored as U+FFFD, so drop them. */
+/**
+ * Lone surrogates (half an emoji) would be stored as U+FFFD, so drop them.
+ * Matched pairs first, so no lookbehind is needed (Safari before 16.4 can't
+ * parse one, and public pages load this file too).
+ */
 export function wellFormed(value: string): string {
-  return value.replace(
-    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
-    "",
+  return value.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g, (match) =>
+    match.length === 2 ? match : "",
   );
 }
 
@@ -71,9 +74,33 @@ export function normalizeText(value: string): string {
 /**
  * The next value for a field limited to `max` characters as people count
  * them (an emoji is one). Typing past the limit is ignored; a paste that
- * doesn't fit is cut short, never in the middle of an emoji.
+ * doesn't fit is cut short, never in the middle of an emoji, and the text
+ * around it stays. An edit that shortens the text always goes through, so a
+ * field already over the limit can still be fixed.
  */
 export function limitText(current: string, next: string, max: number): string {
   if (graphemeCount(next) <= max) return next;
-  return graphemeCount(current) >= max ? current : clipGraphemes(next, max);
+  const before = graphemes(current);
+  const after = graphemes(next);
+  if (after.length < before.length) return next;
+  // What the edit kept on either side; only what was typed or pasted is cut.
+  let start = 0;
+  while (start < before.length && start < after.length && before[start] === after[start]) {
+    start += 1;
+  }
+  let end = 0;
+  while (
+    end < before.length - start &&
+    end < after.length - start &&
+    before[before.length - 1 - end] === after[after.length - 1 - end]
+  ) {
+    end += 1;
+  }
+  const room = max - start - end;
+  if (room <= 0) return current;
+  return [
+    ...after.slice(0, start),
+    ...after.slice(start, after.length - end).slice(0, room),
+    ...after.slice(after.length - end),
+  ].join("");
 }

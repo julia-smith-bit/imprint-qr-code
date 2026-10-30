@@ -3,7 +3,6 @@ import {
   useId,
   useRef,
   useState,
-  useSyncExternalStore,
   type ComponentProps,
   type KeyboardEvent,
   type ReactNode,
@@ -36,6 +35,7 @@ import {
 import { Popover } from "@/components/ui/popover";
 import type { SaveStatus } from "@/components/studio/use-creation-save";
 import { panelId, tabId, type FormTab } from "@/components/studio/studio-tabs";
+import { useMedia } from "@/lib/use-media";
 import { cn } from "@/lib/utils";
 
 const TABS: readonly { value: FormTab; label: string; Icon: LucideIcon }[] = [
@@ -43,22 +43,6 @@ const TABS: readonly { value: FormTab; label: string; Icon: LucideIcon }[] = [
   { value: "style", label: "Style", Icon: Palette },
   { value: "qr", label: "QR code", Icon: QrCode },
 ];
-
-function subscribeMedia(query: string) {
-  return (listener: () => void) => {
-    const media = window.matchMedia(query);
-    media.addEventListener("change", listener);
-    return () => media.removeEventListener("change", listener);
-  };
-}
-
-function useMedia(query: string): boolean {
-  return useSyncExternalStore(
-    subscribeMedia(query),
-    () => window.matchMedia(query).matches,
-    () => false,
-  );
-}
 
 const NOT_TYPED = new Set(["checkbox", "radio", "range", "button", "submit", "reset", "file", "color", "image"]);
 
@@ -270,7 +254,7 @@ function DockItem({
         </m.span>
         {badge ? <span aria-hidden className="studio-dock-badge" /> : null}
       </m.span>
-      <span className={cn("text-xs leading-none", active ? "font-semibold" : "font-medium")}>{label}</span>
+      <span className={cn("whitespace-nowrap text-xs leading-none", active ? "font-semibold" : "font-medium")}>{label}</span>
     </button>
   );
 }

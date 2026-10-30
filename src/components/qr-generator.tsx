@@ -71,13 +71,13 @@ import {
   deleteLocalDraft,
   localDraftKey,
   pruneLocalDrafts,
-  readLocalDraft,
-  type LocalDraft,
+  readOfferedDraft,
+  type OfferedDraft,
 } from "@/components/studio/local-drafts";
 import { LeaveGuard } from "@/components/studio/leave-guard";
 import { RestoreBanner } from "@/components/studio/restore-banner";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { notify } from "@/lib/toast";
+import { errorMessage as failureText, notify } from "@/lib/toast";
 import { LinkFields } from "@/components/studio/link-fields";
 import { ContactFields } from "@/components/studio/contact-fields";
 import { PageStatus, PasscodeCallout } from "@/components/studio/page-status";
@@ -207,8 +207,8 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   // An edit link (/?edit=<id>) is loading: no backups are offered until it's in.
   const [loading, setLoading] = useState(Boolean(editId));
-  const [linksBackup, setLinksBackup] = useState<LocalDraft<LinksDraft> | null>(null);
-  const [contactBackup, setContactBackup] = useState<LocalDraft<ContactDraft> | null>(null);
+  const [linksBackup, setLinksBackup] = useState<OfferedDraft<LinksDraft> | null>(null);
+  const [contactBackup, setContactBackup] = useState<OfferedDraft<ContactDraft> | null>(null);
   /** Unsaved edits are in the way of starting a new page: ask first. */
   const [confirmNew, setConfirmNew] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -365,11 +365,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     void loadPage(editId, () => cancelled)
       .catch((error: unknown) => {
         if (cancelled) return;
-        setLoadError(
-          error instanceof Error && error.message
-            ? error.message
-            : "Could not open that page for editing.",
-        );
+        setLoadError(failureText(error, "Could not open that page for editing."));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -389,7 +385,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
       success: { title: "Latest version loaded" },
       error: (error: unknown) => ({
         title: "Could not load the page",
-        description: error instanceof Error ? error.message : undefined,
+        description: failureText(error),
       }),
     });
   }
@@ -404,7 +400,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     let cancelled = false;
     if (pageKind === "links") {
       setLinksBackup(null);
-      void readLocalDraft<LinksDraft>(localDraftKey(owner, "links", linksId)).then((backup) => {
+      void readOfferedDraft<LinksDraft>(owner, "links", linksId).then((backup) => {
         if (cancelled || !backup) return;
         const differs =
           draftSignature(backup.draft, linksRequest) !==
@@ -413,15 +409,13 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
       });
     } else {
       setContactBackup(null);
-      void readLocalDraft<ContactDraft>(localDraftKey(owner, "contact", contactId)).then(
-        (backup) => {
-          if (cancelled || !backup) return;
-          const differs =
-            draftSignature(backup.draft, contactRequest) !==
-            draftSignature(contactDraftRef.current, contactRequest);
-          if (differs) setContactBackup(backup);
-        },
-      );
+      void readOfferedDraft<ContactDraft>(owner, "contact", contactId).then((backup) => {
+        if (cancelled || !backup) return;
+        const differs =
+          draftSignature(backup.draft, contactRequest) !==
+          draftSignature(contactDraftRef.current, contactRequest);
+        if (differs) setContactBackup(backup);
+      });
     }
     return () => {
       cancelled = true;
@@ -576,8 +570,8 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     if (template.kind === "links") {
       const previous = linksDraft;
       const next = linksDraftFromTemplate(template);
+      // Not saved yet: it counts as unsaved changes (backed up, asked about on leaving).
       setLinksDraft(next);
-      linksSave.reset(next, null);
       if (!isBlankLinksDraft(previous)) {
         notify.success(`${template.name} template applied`, {
           description: "What you had added was replaced.",
@@ -588,7 +582,6 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
       const previous = contactDraft;
       const next = contactDraftFromTemplate(template);
       setContactDraft(next);
-      contactSave.reset(next, null);
       if (!isBlankContactDraft(previous)) {
         notify.success(`${template.name} template applied`, {
           description: "What you had added was replaced.",
@@ -637,7 +630,8 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
 
   function dismissBackup() {
     if (!pageKind || owner === undefined) return;
-    void deleteLocalDraft(localDraftKey(owner, pageKind, pageId));
+    const offered = pageKind === "links" ? linksBackup : contactBackup;
+    void deleteLocalDraft(offered?.key ?? localDraftKey(owner, pageKind, pageId));
     if (pageKind === "links") setLinksBackup(null);
     else setContactBackup(null);
   }

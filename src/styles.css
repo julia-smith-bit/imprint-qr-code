@@ -459,11 +459,13 @@
 }
 
 /* iOS zooms the page in when a field under 16px is tapped, and stays zoomed.
-   Studio fields read at 16px there (only on iOS; elsewhere they keep 14px). */
+   Studio fields read at 16px there (only on iOS; elsewhere they keep 14px).
+   The emoji search sits in a sheet outside the studio, so it's named here. */
 @supports (-webkit-touch-callout: none) {
   .studio-shell input,
   .studio-shell textarea,
-  .studio-shell select {
+  .studio-shell select,
+  .emoji-search {
     font-size: max(16px, 1em);
   }
 }
@@ -893,4 +895,33 @@
     animation: none;
     stroke-dashoffset: 0;
   }
+
+  /* A full field still turns the emoji button red, without the shake. */
+  .emoji-trigger[data-full] {
+    animation: none;
+  }
+}
+
+/*
+ * Browsers too old for the Studio (__root.tsx sets data-old-browser on
+ * /, /library and /recover): the notice instead of the app.
+ */
+.browser-notice {
+  display: none;
+}
+
+html[data-old-browser] body > :not(.browser-notice) {
+  display: none !important;
+}
+
+html[data-old-browser] .browser-notice {
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.75rem;
+  max-width: 28rem;
+  margin-inline: auto;
+  padding: 1.5rem;
 }

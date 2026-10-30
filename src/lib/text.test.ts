@@ -84,4 +84,30 @@ describe("limitText", () => {
   it("cuts a paste short without splitting an emoji", () => {
     assert.equal(limitText("a", `a${THUMB}${FAMILY}xyz`, 3), `a${THUMB}${FAMILY}`);
   });
+
+  it("cuts a paste in the middle, keeping the text after it", () => {
+    assert.equal(limitText("ab", "aXYZb", 4), "aXYb");
+  });
+
+  it("cuts a paste that replaces a full field instead of ignoring it", () => {
+    assert.equal(limitText("abc", "wxyz", 3), "wxy");
+    assert.equal(limitText("abc", "aXYZ", 3), "aXY");
+  });
+
+  it("ignores typing once full, wherever the caret is", () => {
+    assert.equal(limitText("abc", "aXbc", 3), "abc");
+  });
+
+  it("lets text already over the limit be shortened", () => {
+    assert.equal(limitText("abcdef", "abcde", 3), "abcde");
+    assert.equal(limitText("abcdef", "abcdefg", 3), "abcdef");
+  });
+});
+
+describe("wellFormed", () => {
+  it("keeps pairs next to lone halves", () => {
+    assert.equal(wellFormed(`\uDE00${THUMB}\uD83D`), THUMB);
+    assert.equal(wellFormed("\uD83D😀"), "😀");
+    assert.equal(wellFormed("\uDE00\uDE00x"), "x");
+  });
 });

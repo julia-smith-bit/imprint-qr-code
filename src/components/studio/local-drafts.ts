@@ -6,8 +6,9 @@ import type { CreationKind } from "@/lib/creations";
  * localStorage: drafts can hold new photos as data URLs, well past its 5 MB.
  *
  * Cleared when the page is saved or the edits are discarded, on sign-out, and
- * after 30 days. Every call is best effort: private windows and blocked
- * storage just mean no backup.
+ * after 30 days (a day for edits made signed out, which anyone using this
+ * device signed out could be offered). Every call is best effort: private
+ * windows and blocked storage just mean no backup.
  */
 export type LocalDraft<D> = {
   v: 1;
@@ -19,7 +20,15 @@ export type LocalDraft<D> = {
 
 const DB_NAME = "imprint-drafts";
 const STORE = "drafts";
-const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_AGE_MS = 30 * DAY_MS;
+const SIGNED_OUT_MAX_AGE_MS = DAY_MS;
+const SIGNED_OUT = "anon";
+
+function expired(key: string, savedAt: number | undefined): boolean {
+  const maxAge = key.startsWith(`${SIGNED_OUT}:`) ? SIGNED_OUT_MAX_AGE_MS : MAX_AGE_MS;
+  return !savedAt || Date.now() - savedAt > maxAge;
+}
 
 let opening: Promise<IDBDatabase | null> | null = null;
 
@@ -58,7 +67,7 @@ async function run<T>(
 
 /** One slot per account, page type and page ("new" until its first save). */
 export function localDraftKey(owner: string | null, kind: CreationKind, id: string | null): string {
-  return `${owner ?? "anon"}:${kind}:${id ?? "new"}`;
+  return `${owner ?? SIGNED_OUT}:${kind}:${id ?? "new"}`;
 }
 
 /**
@@ -67,13 +76,34 @@ export function localDraftKey(owner: string | null, kind: CreationKind, id: stri
  */
 export async function forgetNewPageDrafts(key: string): Promise<void> {
   const [, kind] = key.split(":");
-  await Promise.all([deleteLocalDraft(key), deleteLocalDraft(`anon:${kind}:new`)]);
+  await Promise.all([deleteLocalDraft(key), deleteLocalDraft(`${SIGNED_OUT}:${kind}:new`)]);
 }
 
 export async function readLocalDraft<D>(key: string): Promise<LocalDraft<D> | null> {
   const value = (await run("readonly", (store) => store.get(key))) as LocalDraft<D> | undefined;
-  if (!value || value.v !== 1 || Date.now() - value.savedAt > MAX_AGE_MS) return null;
+  if (!value || value.v !== 1 || expired(key, value.savedAt)) return null;
   return value;
+}
+
+/** A backup to offer back, and the slot it is in. */
+export type OfferedDraft<D> = LocalDraft<D> & { key: string };
+
+/**
+ * The backup to offer when a page is opened: this account's own, else
+ * (signed in now) one kept while signed out, e.g. before unlocking to save.
+ */
+export async function readOfferedDraft<D>(
+  owner: string | null,
+  kind: CreationKind,
+  id: string | null,
+): Promise<OfferedDraft<D> | null> {
+  const keys = [localDraftKey(owner, kind, id)];
+  if (owner !== null) keys.push(localDraftKey(null, kind, id));
+  for (const key of keys) {
+    const value = await readLocalDraft<D>(key);
+    if (value) return { ...value, key };
+  }
+  return null;
 }
 
 export async function writeLocalDraft<D>(key: string, value: LocalDraft<D>): Promise<void> {
@@ -99,7 +129,7 @@ export async function pruneLocalDrafts(): Promise<void> {
       const cursor = request.result;
       if (!cursor) return;
       const value = cursor.value as Partial<LocalDraft<unknown>> | undefined;
-      if (!value?.savedAt || Date.now() - value.savedAt > MAX_AGE_MS) cursor.delete();
+      if (expired(String(cursor.key), value?.savedAt)) cursor.delete();
       cursor.continue();
     };
   } catch {

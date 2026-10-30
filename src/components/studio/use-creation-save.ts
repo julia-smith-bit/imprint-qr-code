@@ -75,6 +75,10 @@ export function useCreationSave<D>(options: {
   // `save` outlives renders, so it reads the baseline through a ref.
   const baselineSignature = useRef(baseline);
   baselineSignature.current = baseline;
+  // The pending device backup, and a count of saves so it's rewritten after
+  // each one (edits made while saving must carry the new revision).
+  const backupTimer = useRef<number | undefined>(undefined);
+  const [saves, setSaves] = useState(0);
 
   const signature = useMemo(() => draftSignature(draft, request), [draft, request]);
   const dirty = signature !== baseline;
@@ -187,11 +191,15 @@ export function useCreationSave<D>(options: {
         latest.current.setDraft((current) => latest.current.merge(current, sent, saved));
         setStatus("saved");
         setSaveError(null);
-        // Edits made while saving stay backed up; otherwise nothing is pending.
+        // A backup queued before this save would carry the old revision (or
+        // land in the "new" slot): drop it. Edits made while saving are
+        // backed up again, against the new revision (`saves`).
+        window.clearTimeout(backupTimer.current);
+        setSaves((count) => count + 1);
+        // A first save moves the page out of the "new" slot, whatever comes next.
+        if (creating && opts.backupKey) void forgetNewPageDrafts(opts.backupKey);
         if (draftSignature(latest.current.draft, opts.request) === sentSignature) {
           forgetBackup();
-          // A first save moves the page out of the "new" slot.
-          if (creating && opts.backupKey) void forgetNewPageDrafts(opts.backupKey);
         }
         return true;
       } catch (error) {
@@ -220,8 +228,9 @@ export function useCreationSave<D>(options: {
         savedAt: Date.now(),
       });
     }, BACKUP_DELAY_MS);
+    backupTimer.current = timer;
     return () => window.clearTimeout(timer);
-  }, [options.active, options.backupKey, dirty, signature]);
+  }, [options.active, options.backupKey, dirty, signature, saves]);
 
   return {
     status,

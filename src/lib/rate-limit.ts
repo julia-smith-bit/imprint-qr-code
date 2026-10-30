@@ -30,9 +30,14 @@ export const DB_LIMITS = {
   /** Confirmation codes sent, per library; tries are capped per code as well. */
   emailCode: { max: 5, windowMs: HOUR_MS },
   emailVerify: { max: 20, windowMs: HOUR_MS },
-  /** Page saves, per library (each one is a press of Save). */
-  save: { max: 20, windowMs: MINUTE_MS },
-  saveDaily: { max: 500, windowMs: DAY_MS },
+  /**
+   * Page saves, per library. Saving is a press of Save now, but studio tabs
+   * opened before that still autosave (up to ~85 a minute while typing), so
+   * this matches HUB_SAVE_MAX for one release, then can drop to 20 (and the
+   * daily cap to 500).
+   */
+  save: { max: HUB_SAVE_MAX, windowMs: MINUTE_MS },
+  saveDaily: { max: 1000, windowMs: DAY_MS },
 } as const;
 
 type Bucket = { count: number; resetAt: number };

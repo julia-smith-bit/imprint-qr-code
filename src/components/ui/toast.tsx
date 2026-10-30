@@ -1,7 +1,8 @@
-import { useSyncExternalStore } from "react";
 import { Toast } from "@base-ui/react/toast";
 import { X } from "lucide-react";
+import { buttonVariants } from "@/components/ui/button";
 import { toastManager, type ToastType } from "@/lib/toast";
+import { useMedia } from "@/lib/use-media";
 import { cn } from "@/lib/utils";
 
 /**
@@ -26,19 +27,9 @@ export function Toaster() {
 
 const WIDE = "(min-width: 1024px)";
 
-function subscribeWide(listener: () => void) {
-  const media = window.matchMedia(WIDE);
-  media.addEventListener("change", listener);
-  return () => media.removeEventListener("change", listener);
-}
-
 function ToastList() {
   const { toasts } = Toast.useToastManager();
-  const wide = useSyncExternalStore(
-    subscribeWide,
-    () => window.matchMedia(WIDE).matches,
-    () => false,
-  );
+  const wide = useMedia(WIDE);
   return toasts.map((toast) => (
     <Toast.Root
       key={toast.id}
@@ -54,10 +45,7 @@ function ToastList() {
         </div>
         {toast.actionProps ? (
           <Toast.Action
-            className={cn(
-              "pressable h-8 shrink-0 self-center rounded-md border border-border bg-card px-2.5 text-sm font-medium text-foreground",
-              "hover:border-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            )}
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "shrink-0 self-center")}
           />
         ) : null}
         <Toast.Close
