@@ -1,8 +1,9 @@
-import { Suspense, lazy, useEffect, useState, type ElementType } from "react";
+import { Suspense, lazy, useEffect, useRef, useState, type ElementType } from "react";
 import { Link } from "@tanstack/react-router";
 import { format, formatDistanceToNow, parseISO } from "date-fns";
 import {
   Check,
+  CircleHelp,
   Copy,
   Download,
   ExternalLink,
@@ -22,6 +23,8 @@ import { BarList, type BarRow } from "@/components/stats/bar-list";
 import { HourHeatmap } from "@/components/stats/hour-heatmap";
 import { KpiTiles, SplitBar } from "@/components/stats/kpi-tiles";
 import { Segmented } from "@/components/stats/segmented";
+import { ANALYTICS_CHAPTER } from "@/components/tours/chapters";
+import { useTourChapter } from "@/components/tours/use-tour-chapter";
 import { RANGE_DAYS, type ContactAction, type RangeDays } from "@/lib/analytics";
 import {
   getCreationInsights,
@@ -137,6 +140,16 @@ export function StatsView({
   const [insights, setInsights] = useState<CreationInsights | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // In the bottom sheet the tour stays inside it: the sheet keeps focus and
+  // clicks to itself.
+  const [sheet, setSheet] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setSheet(rootRef.current?.closest<HTMLElement>("[data-vaul-drawer]") ?? null);
+  }, []);
+  const tour = useTourChapter(ANALYTICS_CHAPTER, stats !== null && tab === "overview", {
+    container: sheet,
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -192,7 +205,7 @@ export function StatsView({
   }
 
   return (
-    <div className="@container flex h-full min-h-0 flex-col">
+    <div ref={rootRef} className="@container flex h-full min-h-0 flex-col">
       <header className="flex flex-col gap-3 border-b border-border/70 px-4 pb-3 pt-3 sm:px-5">
         <div className="flex items-center gap-3">
           <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-well text-muted-foreground">
@@ -236,6 +249,21 @@ export function StatsView({
             type="button"
             variant="ghost"
             size="icon"
+            aria-haspopup="dialog"
+            onClick={() => {
+              setTab("overview");
+              // The tiles render with the Overview tab.
+              requestAnimationFrame(() => tour.start());
+            }}
+            aria-label="How analytics work"
+            className="shrink-0"
+          >
+            <CircleHelp />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
             onClick={onClose}
             aria-label="Close analytics"
             className="-mr-2 shrink-0"
@@ -262,7 +290,7 @@ export function StatsView({
           </div>
         ) : null}
 
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2" data-tour="stats-range">
           <Segmented label="Date range" value={days} options={RANGE_OPTIONS} onChange={setDays} />
           <Segmented label="Section" value={tab} options={TAB_OPTIONS} onChange={setTab} />
         </div>
@@ -284,6 +312,7 @@ export function StatsView({
           <Insights id={id} days={days} insights={insights} />
         )}
       </div>
+      {tour.element}
     </div>
   );
 }
@@ -355,6 +384,7 @@ function Overview({
       ) : null}
 
       <KpiTiles
+        data-tour="stats-kpis"
         current={stats.current}
         previous={stats.previous}
         days={stats.days}

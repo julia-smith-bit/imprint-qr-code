@@ -67,12 +67,15 @@ export function KpiTiles({
   days,
   comparable,
   clickNoun,
+  "data-tour": tour,
 }: {
   current: PeriodTotals;
   previous: PeriodTotals;
   days: number;
   comparable: boolean;
   clickNoun: string;
+  /** A walkthrough target (see tours/chapters). */
+  "data-tour"?: string;
 }) {
   const ctr = rate(current);
   const tiles = [
@@ -106,7 +109,7 @@ export function KpiTiles({
     },
   ];
   return (
-    <dl className="grid grid-cols-2 gap-3 @min-[30rem]:grid-cols-4">
+    <dl className="grid grid-cols-2 gap-3 @min-[30rem]:grid-cols-4" data-tour={tour}>
       {tiles.map((tile) => (
         <div
           key={tile.label}

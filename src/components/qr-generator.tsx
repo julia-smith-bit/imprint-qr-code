@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowDownToLine,
   Check,
+  CircleHelp,
   FileCode2,
   FolderOpen,
   Globe,
@@ -93,6 +94,8 @@ import { FoldSection } from "@/components/studio/fold-section";
 import { cardFoldId, setFolds } from "@/components/studio/fold-store";
 import { StudioMotion } from "@/components/studio/motion-provider";
 import { StudioDock } from "@/components/studio/studio-dock";
+import { LIVE_CHAPTER, STUDIO_CHAPTER } from "@/components/tours/chapters";
+import { useTourChapter } from "@/components/tours/use-tour-chapter";
 import { panelId, tabId, type FormTab } from "@/components/studio/studio-tabs";
 
 const DEFAULT_CONTENT = "https://example.com";
@@ -326,6 +329,26 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
       })
       .catch(() => setAccount(null));
   }, []);
+
+  // The walkthrough: the studio once for a brand-new creator (not anyone
+  // signed in, opening a saved page, or who made pages here before), then
+  // what's new once their first page is saved and the passcode is on screen.
+  const studioTour = useTourChapter(
+    STUDIO_CHAPTER,
+    account === null && !editId && !hadLibrary,
+  );
+  const liveTour = useTourChapter(LIVE_CHAPTER, Boolean(passcode && pageUrl));
+
+  /** "How it works": the tour needs a page type, so Text switches to Link Hub first. */
+  function replayTour() {
+    if (kind !== "text") {
+      studioTour.start();
+      return;
+    }
+    setKind("links");
+    // The dock mounts with the page type.
+    requestAnimationFrame(() => studioTour.start());
+  }
 
   /** Opens a saved page in its tab, as the server holds it now. */
   const loadPage = useCallback(
@@ -665,17 +688,28 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
           <p className="text-xs font-medium uppercase tracking-mark text-muted-foreground">
             QR studio
           </p>
-          <Button asChild variant="outline">
-            <Link to="/library">
-              <FolderOpen />
-              My creations
-              {account?.username ? (
-                <span className="hidden font-normal text-muted-foreground sm:inline">
-                  @{account.username}
-                </span>
-              ) : null}
-            </Link>
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              className="px-3"
+              aria-haspopup="dialog"
+              onClick={replayTour}
+            >
+              <CircleHelp />
+              <span className="sr-only sm:not-sr-only">How it works</span>
+            </Button>
+            <Button asChild variant="outline" data-tour="library">
+              <Link to="/library">
+                <FolderOpen />
+                My creations
+                {account?.username ? (
+                  <span className="hidden font-normal text-muted-foreground sm:inline">
+                    @{account.username}
+                  </span>
+                ) : null}
+              </Link>
+            </Button>
+          </div>
         </div>
         <h1 className="font-display text-4xl leading-tight tracking-display text-foreground sm:text-5xl">
           Imprint
@@ -688,7 +722,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
 
       <div className="studio-grid">
         <div className="studio-form flex flex-col gap-6">
-          <fieldset className="flex flex-col gap-2">
+          <fieldset className="flex flex-col gap-2" data-tour="kind">
             <legend
               id={kindLegendId}
               className="text-sm font-medium text-foreground"
@@ -744,11 +778,13 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
           ) : null}
 
           {passcode && pageKind ? (
-            <PasscodeCallout
-              passcode={passcode.passcode}
-              username={passcode.username}
-              onDone={() => setPasscode(null)}
-            />
+            <div data-tour="passcode">
+              <PasscodeCallout
+                passcode={passcode.passcode}
+                username={passcode.username}
+                onDone={() => setPasscode(null)}
+              />
+            </div>
           ) : null}
 
           {showWelcomeBack ? (
@@ -1056,7 +1092,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
           </div>
         </div>
 
-        <aside className="studio-preview flex flex-col gap-4 lg:sticky lg:top-8">
+        <aside className="studio-preview flex flex-col gap-4 lg:sticky lg:top-8" data-tour="preview">
           {pageKind ? (
             <ChoiceTiles
               legend="Preview"
@@ -1150,6 +1186,9 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
           onNewPage={() => startNewPage()}
         />
       ) : null}
+
+      {studioTour.element}
+      {liveTour.element}
 
       <LeaveGuard
         dirty={anyDirty}

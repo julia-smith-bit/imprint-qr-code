@@ -4,6 +4,7 @@ import { format, formatDistanceToNow } from "date-fns";
 import {
   ArrowLeft,
   ChartColumn,
+  CircleHelp,
   Eye,
   EyeOff,
   ExternalLink,
@@ -21,6 +22,8 @@ import { StatsDrawer } from "@/components/stats/stats-drawer";
 import { RecoverAccount } from "@/components/security/recover-account";
 import { SecurityPanel } from "@/components/security/security-panel";
 import { ClaimUsername } from "@/components/studio/claim-username";
+import { LIBRARY_CHAPTER } from "@/components/tours/chapters";
+import { useTourChapter } from "@/components/tours/use-tour-chapter";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { clearLocalDrafts } from "@/components/studio/local-drafts";
@@ -289,6 +292,8 @@ function UnlockedLibrary({
   }, [navigate, router]);
 
   const statsItem = statsId ? creations.find((item) => item.id === statsId) : undefined;
+  // Once there's a page to show; not over an open analytics panel.
+  const tour = useTourChapter(LIBRARY_CHAPTER, creations.length > 0 && !statsId);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<LibraryItem | null>(null);
 
@@ -343,10 +348,30 @@ function UnlockedLibrary({
           Unlocked until{" "}
           <ClientTime render={() => format(expiresAt, "MMM d, h:mm a")} />
         </p>
-        <Button type="button" variant="outline" size="sm" onClick={() => void lock()}>
-          <Lock />
-          Lock
-        </Button>
+        <div className="flex items-center gap-1">
+          {creations.length > 0 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-haspopup="dialog"
+              onClick={tour.start}
+            >
+              <CircleHelp />
+              <span className="sr-only sm:not-sr-only">How it works</span>
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-tour="lock"
+            onClick={() => void lock()}
+          >
+            <Lock />
+            Lock
+          </Button>
+        </div>
       </div>
 
       {creations.length > 0 ? (
@@ -385,9 +410,10 @@ function UnlockedLibrary({
         </div>
       ) : (
         <ul className="flex flex-col gap-3">
-          {creations.map((item) => (
+          {creations.map((item, index) => (
             <li
               key={item.id}
+              data-tour={index === 0 ? "creation" : undefined}
               className={cn(
                 "flex flex-col gap-3 rounded-2xl bg-card p-4 shadow-border transition-shadow duration-quick ease-out",
                 statsId === item.id && "ring-2 ring-foreground/70",
@@ -438,6 +464,7 @@ function UnlockedLibrary({
                   size="sm"
                   onClick={() => openStats(item.id)}
                   aria-pressed={statsId === item.id}
+                  data-tour={index === 0 ? "analytics" : undefined}
                   className="col-span-3 sm:col-span-1"
                 >
                   <ChartColumn />
@@ -473,6 +500,8 @@ function UnlockedLibrary({
       )}
 
       <SecurityPanel username={username} />
+
+      {tour.element}
 
       <StatsDrawer
         id={statsId}

@@ -162,7 +162,7 @@ export function StudioDock({
         }}
         onMouseLeave={() => mouseX.set(Infinity)}
       >
-        <div role="tablist" aria-label="Edit" className="studio-dock-group">
+        <div role="tablist" aria-label="Edit" className="studio-dock-group" data-tour="dock-tabs">
           {TABS.map((item, index) => {
             const selected = item.value === tab;
             return (
@@ -289,6 +289,7 @@ function SaveItem({
       aria-label={
         saving ? "Saving" : done ? "Saved, no changes" : dirty && saved ? "Save changes" : "Save page"
       }
+      data-tour="dock-save"
       aria-keyshortcuts="Control+S Meta+S"
       aria-disabled={done || saving ? "true" : undefined}
       title="Save (Ctrl+S / ⌘S)"
@@ -374,6 +375,7 @@ function ActionsMenu({
           Icon={CircleEllipsis}
           label="Actions"
           active={false}
+          data-tour="dock-actions"
           // Open, it reads as pressed (aria-expanded), not as a fourth selected tab.
           className={open ? "text-foreground" : undefined}
         />

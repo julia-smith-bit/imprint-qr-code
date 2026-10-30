@@ -248,7 +248,7 @@ export function SecurityPanel({ username }: { username: string | null }) {
       ) : null}
 
       {username ? (
-        <div className="flex flex-col gap-3 border-t border-foreground/10 pt-4">
+        <div className="flex flex-col gap-3 border-t border-foreground/10 pt-4" data-tour="recovery">
           <Row
             icon={<LifeBuoy className="size-4" aria-hidden />}
             title="Recovery key"
