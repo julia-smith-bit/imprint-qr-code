@@ -34,7 +34,7 @@ import {
   type BannerSettings,
   type ThemeSettings,
 } from "@/lib/theme";
-import { normalizeUsername } from "@/lib/username";
+import { normalizeUsername, usernameKey } from "@/lib/username";
 
 // ---------- shared server helpers (dynamic imports keep them out of the client)
 
@@ -413,6 +413,8 @@ export type PublicCreation =
       data: LinksData;
       /** The theme in effect: the owner's choices within their plan. */
       theme: ThemeSettings;
+      /** The company the owner is verified as, for the badge (plans/protected-names.md). */
+      verifiedOrg?: string | null;
     }
   | {
       kind: "contact";
@@ -462,7 +464,12 @@ export const getPublicCreation = createServerFn({ method: "GET" })
     `;
     const row = rows[0];
     if (!row || row.kind !== data.kind) return null;
-    return toPublic(row);
+    const page = toPublic(row);
+    if (page?.kind === "links" && row.library_id) {
+      const { verifiedOrgName } = await import("@/lib/org-claims");
+      page.verifiedOrg = await verifiedOrgName(sql, row.library_id);
+    }
+    return page;
   });
 
 // ---------- library ("My creations")
@@ -544,7 +551,9 @@ export const unlockLibrary = createServerFn({ method: "POST" })
     const { findByPasscode } = await import("@/lib/account-security");
     const { passcodePepper } = await import("@/lib/secrets.server");
     const library = await findByPasscode(sql, normalized, passcodePepper());
-    if (!library || (username && library.username !== username)) throw new Error(mismatch);
+    if (!library || (username && usernameKey(library.username ?? "") !== usernameKey(username))) {
+      throw new Error(mismatch);
+    }
     // The passcode works, so an email recovery in flight wasn't the owner's.
     const { cancelEmailRecovery } = await import("@/lib/account-email");
     if (await cancelEmailRecovery(sql, library.id)) {

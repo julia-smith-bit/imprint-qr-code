@@ -16,7 +16,7 @@ export type Entitlements = {
   banner: boolean;
   /** The photo behind the whole page (otherwise it shows as the banner). */
   pagePhoto: boolean;
-  /** Hide "Powered by Imprint" (the privacy line and report link always stay). */
+  /** Hide "Powered by Identicuz" (the privacy line and report link always stay). */
   hideBranding: boolean;
   maxLinks: number;
   maxHeaders: number;

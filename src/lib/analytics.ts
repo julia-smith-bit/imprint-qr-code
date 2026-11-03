@@ -8,7 +8,7 @@ import { isCreationId, isItemId } from "./creations.ts";
  * Nothing identifies a visitor: no cookies, no IPs, no full referrer URLs.
  */
 
-/** Imprint QR codes open `<page>?s=q`, so a scan can be told from a link. */
+/** Identicuz QR codes open `<page>?s=q`, so a scan can be told from a link. */
 export const QR_PARAM = "s";
 export const QR_VALUE = "q";
 
@@ -149,7 +149,7 @@ export function sanitizeEvent(body: unknown, ownHost: string): CleanEvent | null
 }
 
 /**
- * Where a visit came from, as a bare host ("instagram.com"). Imprint's own
+ * Where a visit came from, as a bare host ("instagram.com"). Identicuz's own
  * pages and anything unparseable count as direct (null). Android apps send
  * `android-app://<package>/`, kept as the package name.
  */

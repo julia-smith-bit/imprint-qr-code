@@ -4,7 +4,12 @@ import type { SecurityState } from "@/lib/account-security";
 import { CREATION_ID_LENGTH, randomId } from "@/lib/creations";
 import { generatePasscode, normalizePasscode, passcodeHmac } from "@/lib/library";
 import { DB_LIMITS } from "@/lib/rate-limit";
-import { normalizeUsername, usernameProblem } from "@/lib/username";
+import {
+  isStoredUsernameShape,
+  normalizeUsername,
+  usernameKey,
+  usernameProblem,
+} from "@/lib/username";
 
 // ---------- shared server helpers (dynamic imports keep them out of the client)
 
@@ -33,6 +38,10 @@ async function secrets() {
   return import("@/lib/secrets.server");
 }
 
+async function protectedNames() {
+  return import("@/lib/protected-names");
+}
+
 const SLOW_DOWN = "Too many tries. Wait a while and try again.";
 const TAKEN = "That username is taken. Try another.";
 const LOCKED = "Unlock My creations with your passcode first.";
@@ -40,15 +49,19 @@ const LOCKED = "Unlock My creations with your passcode first.";
 type Sql = Awaited<ReturnType<typeof db>>;
 
 async function usernameTaken(sql: Sql, username: string): Promise<boolean> {
-  const rows = await sql`select 1 from libraries where username = ${username}`;
+  // By key: "john-doe", "john_doe" and "johndoe" are one name.
+  const rows = await sql`select 1 from libraries where username_key = ${usernameKey(username)}`;
   return rows.length > 0;
 }
 
-/** Normalize and validate, or throw the reason as a friendly message. */
-function requireUsername(value: unknown): string {
+/** Normalize and validate a name being picked, or throw the reason as a friendly message. */
+async function requireUsername(value: unknown): Promise<string> {
   const username = normalizeUsername(String(value ?? "").slice(0, 64));
   const problem = usernameProblem(username);
   if (problem) throw new Error(problem);
+  const { protectedMatch, protectedProblem } = await protectedNames();
+  const match = protectedMatch(username);
+  if (match) throw new Error(protectedProblem(match, username));
   return username;
 }
 
@@ -56,8 +69,10 @@ function requireUsername(value: unknown): string {
 
 export type UsernameCheck = {
   username: string;
-  state: "available" | "taken" | "invalid";
+  state: "available" | "taken" | "invalid" | "protected";
   message: string | null;
+  /** For "protected": the company, and whether this is its own handle. */
+  company?: { key: string; name: string; handle: string; exact: boolean };
 };
 
 export const checkUsername = createServerFn({ method: "GET" })
@@ -66,6 +81,21 @@ export const checkUsername = createServerFn({ method: "GET" })
     const username = normalizeUsername(String(data.username ?? "").slice(0, 64));
     const problem = usernameProblem(username);
     if (problem) return { username, state: "invalid", message: problem };
+    const { protectedMatch, protectedProblem } = await protectedNames();
+    const match = protectedMatch(username);
+    if (match) {
+      return {
+        username,
+        state: "protected",
+        message: protectedProblem(match, username),
+        company: {
+          key: match.company.key,
+          name: match.company.name,
+          handle: match.handle,
+          exact: match.kind === "exact",
+        },
+      };
+    }
     const { enforceLimit } = await guard();
     await enforceLimit("check-username", DB_LIMITS.checkUsername, SLOW_DOWN);
     // Usernames are public handles, so saying one is taken reveals nothing secret.
@@ -83,7 +113,7 @@ export const createAccount = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<NewPasscodeResult> => {
     const { assertSameOrigin, enforceLimit } = await guard();
     assertSameOrigin();
-    const username = requireUsername(data.username);
+    const username = await requireUsername(data.username);
     const { getSession, startSession } = await sessions();
     const current = await getSession();
     if (current) {
@@ -133,7 +163,7 @@ export const claimUsername = createServerFn({ method: "POST" })
     if (current.username) {
       throw new Error(`Your username is already @${current.username}.`);
     }
-    const username = requireUsername(data.username);
+    const username = await requireUsername(data.username);
     await enforceLimit("claim-username", DB_LIMITS.claimUsername, SLOW_DOWN);
 
     const sql = await db();
@@ -272,8 +302,8 @@ export const recoverWithKey = createServerFn({ method: "POST" })
     const username = normalizeUsername(String(data.username ?? "").slice(0, 64));
     const { isRecoveryKeyShape, normalizeRecoveryKey } = await import("@/lib/library");
     const recoveryKey = normalizeRecoveryKey(String(data.recoveryKey ?? "").slice(0, 64));
-    if (usernameProblem(username) || !isRecoveryKeyShape(recoveryKey)) throw new Error(NO_MATCH);
-    await enforceLimit("recover-user", DB_LIMITS.recoverPerUser, SLOW_DOWN, username);
+    if (!isStoredUsernameShape(username) || !isRecoveryKeyShape(recoveryKey)) throw new Error(NO_MATCH);
+    await enforceLimit("recover-user", DB_LIMITS.recoverPerUser, SLOW_DOWN, usernameKey(username));
 
     const { withTransaction } = await import("@/lib/db");
     const { recoverWithKey: recover } = await security();

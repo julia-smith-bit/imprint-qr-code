@@ -85,7 +85,7 @@ export const LIVE_CHAPTER: TourChapter = {
       target: '[data-tour="passcode"]',
       title: "Save your passcode now",
       content:
-        "It's the only key to your pages: there's no email or reset link. Save it to your password manager or download it, then tick the box. Imprint can't show it again.",
+        "It's the only key to your pages: there's no email or reset link. Save it to your password manager or download it, then tick the box. Identicuz can't show it again.",
     },
     {
       target: '[data-tour="preview"]',

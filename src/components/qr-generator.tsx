@@ -712,7 +712,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
           </div>
         </div>
         <h1 className="font-display text-4xl leading-tight tracking-display text-foreground sm:text-5xl">
-          Imprint
+          Identicuz
         </h1>
         <p className="max-w-md text-base text-muted-foreground">
           Build a Link Hub or a contact page, or encode any text. The mark

@@ -30,6 +30,9 @@ export const DB_LIMITS = {
   /** Confirmation codes sent, per library; tries are capped per code as well. */
   emailCode: { max: 5, windowMs: HOUR_MS },
   emailVerify: { max: 20, windowMs: HOUR_MS },
+  /** Company name requests (plans/protected-names.md): opened per library, DNS checks per library. */
+  orgClaim: { max: 3, windowMs: DAY_MS },
+  orgClaimDns: { max: 30, windowMs: HOUR_MS },
   /**
    * Page saves, per library. Saving is a press of Save now, but studio tabs
    * opened before that still autosave (up to ~85 a minute while typing), so

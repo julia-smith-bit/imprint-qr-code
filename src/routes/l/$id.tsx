@@ -19,11 +19,11 @@ import { resolveTheme } from "@/lib/theme";
 export const Route = createFileRoute("/l/$id")({
   loader: ({ params }) => getPublicCreation({ data: { id: params.id, kind: "links" } }),
   head: ({ loaderData }) => {
-    const title = loaderData?.title ? `${loaderData.title} · Imprint` : "Links · Imprint";
+    const title = loaderData?.title ? `${loaderData.title} · Identicuz` : "Links · Identicuz";
     const bio = loaderData?.kind === "links" ? loaderData.data.bio : "";
     const description =
       bio.replace(/\s+/g, " ").slice(0, 160) ||
-      "A page of links, opened from an Imprint QR code.";
+      "A page of links, opened from an Identicuz QR code.";
     return {
       meta: [
         { title },
@@ -58,6 +58,7 @@ function LinksPage() {
       <div className="stagger-in flex flex-col gap-8 pt-4 sm:pt-8">
         <PageHeading
           title={heading}
+          verified={page.verifiedOrg}
           subtitle={page.data.bio || undefined}
           banner={pageBanner(theme)}
           media={

@@ -14,6 +14,7 @@ import {
   type SqlTag,
 } from "./account-security.ts";
 import { pepperedHash } from "./library.ts";
+import { usernameKey } from "./username.ts";
 
 export const EMAIL_MAX = 254;
 export const EMAIL_CODE_MS = 15 * 60 * 1000;
@@ -257,7 +258,7 @@ export async function requestEmailRecovery(
   const rows = await sql<{ library_id: string; email_hmac: string; email_enc: string }>`
     select e.library_id, e.email_hmac, e.email_enc
     from account_emails e join libraries l on l.id = e.library_id
-    where l.username = ${input.username} and e.verified_at is not null
+    where l.username_key = ${usernameKey(input.username)} and e.verified_at is not null
   `;
   const row = rows[0];
   if (!row || row.email_hmac !== (await emailHmac(input.email, keys.pepper))) return null;

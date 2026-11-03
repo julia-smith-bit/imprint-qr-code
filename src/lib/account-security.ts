@@ -20,6 +20,7 @@ import {
   passcodeHmac,
   recoveryKeyHmac,
 } from "./library.ts";
+import { usernameKey } from "./username.ts";
 
 /** The tagged-template query surface of `@/lib/db` (kept local for tests). */
 export type SqlTag = <T = Record<string, unknown>>(
@@ -40,7 +41,9 @@ export type SecurityEventKind =
   | "email_removed"
   | "email_recovery_started"
   | "email_recovery_cancelled"
-  | "email_recovery_used";
+  | "email_recovery_used"
+  | "company_name_granted"
+  | "company_name_revoked";
 
 /** Postgres unique violation, from either driver. */
 export function isUniqueViolation(error: unknown): boolean {
@@ -220,7 +223,7 @@ export async function recoverWithKey(
   const burned = await tx<{ library_id: string }>`
     delete from recovery_keys
     where key_hmac = ${hmac}
-      and library_id = (select id from libraries where username = ${input.username})
+      and library_id = (select id from libraries where username_key = ${usernameKey(input.username)})
     returning library_id
   `;
   const libraryId = burned[0]?.library_id;

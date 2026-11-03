@@ -2,7 +2,7 @@
 
 /*
  * Fonts are self-hosted (no request leaves for Google, so a visitor's IP is
- * never shared). Imprint's own: IBM Plex Sans for reading, Instrument Serif
+ * never shared). Identicuz's own: IBM Plex Sans for reading, Instrument Serif
  * for titles. The other display faces are page-theme font pairs
  * (src/lib/theme.ts); a browser only downloads a face a page actually uses.
  */
@@ -362,7 +362,7 @@
 }
 
 /*
- * Page themes, part two. Tailwind writes Imprint's ink color straight into
+ * Page themes, part two. Tailwind writes Identicuz's ink color straight into
  * shadow utilities instead of reading a variable, so inside a themed page the
  * card edge and hover lift come from the theme instead (dark themes would
  * otherwise lose their card edges). Unlayered on purpose: these must win over

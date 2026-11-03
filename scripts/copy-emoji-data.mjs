@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * The emoji picker (frimousse) loads its emoji list from Emojibase. By
- * default that comes from a public CDN; Imprint serves its own copy instead
+ * default that comes from a public CDN; Identicuz serves its own copy instead
  * (like its fonts), so opening the picker doesn't call a third party.
  *
  * Copies the English data from `emojibase-data` into `public/emoji/en/`

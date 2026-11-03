@@ -12,8 +12,8 @@ export const Route = createFileRoute("/c/$id")({
     const contact = loaderData?.kind === "contact" ? loaderData.data : null;
     const name = contact?.name ?? "";
     const role = [contact?.jobTitle, contact?.org].filter(Boolean).join(", ");
-    const title = name ? `${name} · Imprint` : "Contact · Imprint";
-    const description = role ? `${name}, ${role}` : name || "A contact card from Imprint.";
+    const title = name ? `${name} · Identicuz` : "Contact · Identicuz";
+    const description = role ? `${name}, ${role}` : name || "A contact card from Identicuz.";
     return {
       meta: [
         { title },

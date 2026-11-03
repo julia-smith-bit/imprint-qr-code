@@ -58,7 +58,7 @@ describe("presets", () => {
     }
   });
 
-  it("the default theme is Imprint's own look, token for token", () => {
+  it("the default theme is Identicuz's own look, token for token", () => {
     const theme = resolveTheme(DEFAULT_THEME);
     assert.equal(theme.presetId, "paper");
     assert.deepEqual(theme.adjusted, []);

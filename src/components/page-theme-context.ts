@@ -18,7 +18,7 @@ export function pageBanner(theme: ResolvedTheme): { src: string; focus: BannerFo
     : null;
 }
 
-/** Paper, Imprint's own look: the theme of every page that hasn't chosen one. */
+/** Paper, Identicuz's own look: the theme of every page that hasn't chosen one. */
 export const DEFAULT_RESOLVED = resolveTheme(DEFAULT_THEME);
 
 /** The theme of the public page being rendered; Paper outside any ThemeScope. */

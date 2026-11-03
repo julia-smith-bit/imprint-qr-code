@@ -22,7 +22,7 @@ async function storeInPasswordManager(username: string, passcode: string): Promi
   if (!Ctor || !navigator.credentials?.store) return false;
   try {
     await navigator.credentials.store(
-      new Ctor({ id: username, password: passcode, name: `@${username} · Imprint` }),
+      new Ctor({ id: username, password: passcode, name: `@${username} · Identicuz` }),
     );
     return true;
   } catch {
@@ -94,8 +94,8 @@ export function PasscodeCallout({
               ? "Your old passcode no longer works, and your other devices were signed out. "
               : `Welcome, @${username}. `}
             {replaced
-              ? "Imprint can't show it again."
-              : "The passcode unlocks your pages from any device. Imprint can't show it again. Next, make a recovery key in My creations, in case you lose it."}
+              ? "Identicuz can't show it again."
+              : "The passcode unlocks your pages from any device. Identicuz can't show it again. Next, make a recovery key in My creations, in case you lose it."}
           </p>
         </div>
       </div>
@@ -119,11 +119,11 @@ export function PasscodeCallout({
             saveBlob(
               new Blob(
                 [
-                  `Imprint username: @${username}\nImprint passcode: ${passcode}\n\nOpen ${window.location.origin}/library and enter it to edit or delete your pages. Each unlock lasts ${SESSION_DAYS} days.\n`,
+                  `Identicuz username: @${username}\nIdenticuz passcode: ${passcode}\n\nOpen ${window.location.origin}/library and enter it to edit or delete your pages. Each unlock lasts ${SESSION_DAYS} days.\n`,
                 ],
                 { type: "text/plain;charset=utf-8" },
               ),
-              "imprint-passcode.txt",
+              "identicuz-passcode.txt",
             )
           }
         >
@@ -238,7 +238,7 @@ export function RecoveryKeyCallout({
           <p className="text-sm text-muted-foreground">
             If you lose your passcode, this key and @{username} set a new one.
             Keep it apart from your passcode: printed, or in a different app.
-            Imprint can't show it again, and any older key no longer works.
+            Identicuz can't show it again, and any older key no longer works.
           </p>
         </div>
       </div>
@@ -252,15 +252,15 @@ export function RecoveryKeyCallout({
             saveBlob(
               new Blob(
                 [
-                  `Imprint username: @${username}
-Imprint recovery key: ${recoveryKey}
+                  `Identicuz username: @${username}
+Identicuz recovery key: ${recoveryKey}
 
 Lost your passcode? Open ${window.location.origin}/library, choose "Lost your passcode?" and enter your username and this key. It sets a new passcode and signs out every device.
 `,
                 ],
                 { type: "text/plain;charset=utf-8" },
               ),
-              "imprint-recovery-key.txt",
+              "identicuz-recovery-key.txt",
             )
           }
         >
@@ -371,7 +371,7 @@ export function PageStatus({
       {localOnly && pageUrl ? (
         <p className="text-xs text-destructive">
           This address only works on this computer. Phones can open the page
-          once Imprint is deployed.
+          once Identicuz is deployed.
         </p>
       ) : null}
       <p className="text-xs text-muted-foreground">

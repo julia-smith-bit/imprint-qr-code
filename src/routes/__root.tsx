@@ -3,7 +3,7 @@ import { Toaster } from "@/components/ui/toast";
 import { AuthProvider } from "@/lib/auth/provider";
 import appCss from "../styles.css?url";
 
-const APP_NAME = "Imprint";
+const APP_NAME = "Identicuz";
 const APP_DESCRIPTION =
   "Generate a QR code as you type — a Link Hub, a contact page, or any text — then download a PNG or SVG.";
 

@@ -2,6 +2,7 @@ import type { MouseEvent, ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowUpRight,
+  BadgeCheck,
   Globe,
   LayoutGrid,
   Link2,
@@ -189,8 +190,11 @@ export function PageHeading({
   media,
   banner = null,
   round = false,
+  verified = null,
 }: {
   title: string;
+  /** The company the owner is verified as: a badge under the title. */
+  verified?: string | null;
   subtitle?: ReactNode;
   media: ReactNode;
   banner?: PageBannerImage | null;
@@ -234,6 +238,17 @@ export function PageHeading({
         <h1 className="break-words font-display text-4xl leading-tight tracking-display text-foreground sm:text-5xl">
           {title}
         </h1>
+        {verified ? (
+          <p
+            className={cn(
+              "inline-flex items-center gap-1.5 text-sm font-medium text-foreground",
+              !left && "mx-auto",
+            )}
+          >
+            <BadgeCheck className="size-4" aria-hidden />
+            Verified · {verified}
+          </p>
+        ) : null}
         {subtitle ? (
           <div
             className={cn(
@@ -252,7 +267,7 @@ export function PageHeading({
 export function MissingPage({ what }: { what: string }) {
   return (
     <div className="stagger-in flex flex-col items-center gap-3 pt-16 text-center">
-      <p className="text-xs font-medium uppercase tracking-mark text-muted-foreground">Imprint</p>
+      <p className="text-xs font-medium uppercase tracking-mark text-muted-foreground">Identicuz</p>
       <h1 className="font-display text-4xl leading-tight tracking-display text-foreground">
         This page is not here
       </h1>
@@ -273,7 +288,7 @@ export function PoweredBy({ className }: { className?: string }) {
       )}
     >
       <MiniMark />
-      Powered by <span className="text-foreground">Imprint</span>
+      Powered by <span className="text-foreground">Identicuz</span>
     </Link>
   );
 }

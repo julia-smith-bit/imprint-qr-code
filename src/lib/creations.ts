@@ -46,7 +46,7 @@ export type PageLayout = "simple" | "visual";
 export const PAGE_LAYOUTS: PageLayout[] = ["simple", "visual"];
 
 /**
- * `auto`: Imprint fetches the link's preview image (`previewFor` records which
+ * `auto`: Identicuz fetches the link's preview image (`previewFor` records which
  * URL it was fetched for). `upload`: the creator's own cover. `none`: no image.
  */
 export type ImageSource = "auto" | "upload" | "none";

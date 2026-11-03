@@ -21,9 +21,9 @@ import { isImageId } from "./images.ts";
 /**
  * Page themes: how a Link Hub or contact page looks. A creator picks a preset
  * and may change a few curated settings on top (four seed colors, a font
- * pair, corners, card style, background, header). Imprint derives every
+ * pair, corners, card style, background, header). Identicuz derives every
  * other token with the same relationships as its own look, and enforces
- * readability, so any combination is still an Imprint page.
+ * readability, so any combination is still an Identicuz page.
  *
  * A theme is stored as the preset id plus only the settings that differ from
  * it; improving a preset reaches every page that uses it. Everything here is
@@ -171,11 +171,11 @@ type Preset = {
   backdrop: Backdrop;
   align: HeaderAlign;
   media: HeaderMedia;
-  /** Hand-tuned tokens that win over derived ones (Paper: Imprint's own). */
+  /** Hand-tuned tokens that win over derived ones (Paper: Identicuz's own). */
   tokens?: ThemeColors;
 };
 
-/** Imprint's own look, exactly as `src/styles.css` defines it. */
+/** Identicuz's own look, exactly as `src/styles.css` defines it. */
 const PAPER_TOKENS: ThemeColors = {
   background: "#F3EFE8",
   foreground: "#1A1814",
@@ -221,7 +221,7 @@ export const PRESETS: Record<PresetId, Preset> = {
   paper: preset(
     "paper",
     "Paper",
-    "Imprint's warm paper and ink",
+    "Identicuz's warm paper and ink",
     { background: "#F3EFE8", ink: "#1A1814", surface: "#FAF8F4", accent: "#1A1814" },
     { tokens: PAPER_TOKENS },
   ),
@@ -669,7 +669,7 @@ function alpha(value: number): number {
 }
 
 /**
- * Print-style backgrounds, drawn by Imprint from the theme's own colors.
+ * Print-style backgrounds, drawn by Identicuz from the theme's own colors.
  * `strength` (0–1) scales how visible the pattern is; resolveTheme lowers it
  * when the full pattern would leave text short of its contrast.
  */
@@ -777,7 +777,7 @@ export type ResolvedTheme = {
   banner: BannerSettings | null;
   /** The page photo as drawn, with every default filled in (null without one). */
   photo: ResolvedPhoto | null;
-  /** Show "Powered by Imprint". */
+  /** Show "Powered by Identicuz". */
   branding: boolean;
   /** Seed colors moved to keep the page readable. */
   adjusted: (keyof Palette)[];

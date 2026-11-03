@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
  * A spotlight walkthrough: dims the page, cuts a hole around one real element
  * at a time and puts a card beside it. Ported from 21st.dev's product-tour
  * (laziekiki, MIT): `motion/react` with `m.*` because the studio runs
- * LazyMotion strict, the Imprint tokens instead of zinc, no dark theme.
+ * LazyMotion strict, the Identicuz tokens instead of zinc, no dark theme.
  * Brings its own (light) motion features, so it works outside the studio too.
  * Keyboard: Esc skips, ← / → step, Tab stays inside the card.
  */

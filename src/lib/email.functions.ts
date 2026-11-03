@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { DB_LIMITS } from "@/lib/rate-limit";
-import { normalizeUsername, usernameProblem } from "@/lib/username";
+import { isStoredUsernameShape, normalizeUsername, usernameKey } from "@/lib/username";
 import type { RecoveredResult, StepUpInput } from "@/lib/account.functions";
 
 /**
@@ -79,9 +79,9 @@ export const addEmail = createServerFn({ method: "POST" })
     if (!started.ok) throw new Error("Remove your current email first.");
     const sent = await mail.sendMail({
       to: address,
-      subject: `${started.code} is your Imprint confirmation code`,
+      subject: `${started.code} is your Identicuz confirmation code`,
       text:
-        `Enter ${started.code} in My creations to confirm this address for your Imprint ` +
+        `Enter ${started.code} in My creations to confirm this address for your Identicuz ` +
         `account's security alerts and recovery. The code works for 15 minutes.\n\n` +
         `If you didn't ask for this, ignore this email.\n`,
     });
@@ -141,17 +141,17 @@ export const requestEmailRecovery = createServerFn({ method: "POST" })
     const username = normalizeUsername(String(data.username ?? "").slice(0, 64));
     const { isEmailShape, normalizeEmail, requestEmailRecovery: request } = await email();
     const address = normalizeEmail(data.email);
-    if (usernameProblem(username) || !isEmailShape(address)) return { message: RECOVERY_SENT };
-    await enforceLimit("recover-user", DB_LIMITS.recoverPerUser, SLOW_DOWN, username);
+    if (!isStoredUsernameShape(username) || !isEmailShape(address)) return { message: RECOVERY_SENT };
+    await enforceLimit("recover-user", DB_LIMITS.recoverPerUser, SLOW_DOWN, usernameKey(username));
 
     const started = await request(await db(), { username, email: address }, await keys(), new Date());
     if (started) {
       // The token rides in the fragment, which browsers never send to a server.
       await mail.sendMail({
         to: started.email,
-        subject: "Recover your Imprint account",
+        subject: "Recover your Identicuz account",
         text:
-          `Someone asked to recover @${username} on Imprint. Open this link within an hour ` +
+          `Someone asked to recover @${username} on Identicuz. Open this link within an hour ` +
           `to start it:\n\n${mail.siteOrigin()}/recover#t=${started.token}\n\n` +
           `For your safety, the reset happens 72 hours after the link is opened. ` +
           `Unlocking with your passcode in that time cancels it.\n\n` +
@@ -186,7 +186,7 @@ export const openRecoveryLink = createServerFn({ method: "POST" })
       if (to) {
         await mail.sendMail({
           to,
-          subject: "Your Imprint account will be recovered in 72 hours",
+          subject: "Your Identicuz account will be recovered in 72 hours",
           text:
             `A recovery by email was started. On ${new Date(link.readyAt).toUTCString()} ` +
             `it can set a new passcode and sign out every device.\n\n` +

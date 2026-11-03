@@ -21,6 +21,7 @@ import { Sparkline } from "@/components/stats/sparkline";
 import { StatsDrawer } from "@/components/stats/stats-drawer";
 import { RecoverAccount } from "@/components/security/recover-account";
 import { SecurityPanel } from "@/components/security/security-panel";
+import { CompanyNamePanel } from "@/components/company-name/company-name-panel";
 import { ClaimUsername } from "@/components/studio/claim-username";
 import { LIBRARY_CHAPTER } from "@/components/tours/chapters";
 import { useTourChapter } from "@/components/tours/use-tour-chapter";
@@ -41,15 +42,21 @@ import {
   type LibraryItem,
 } from "@/lib/creations.functions";
 import { SESSION_DAYS } from "@/lib/library";
+import { normalizeUsername, isStoredUsernameShape } from "@/lib/username";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/library")({
-  // ?stats=<id> opens that page's analytics (see StatsDrawer).
-  validateSearch: (search: Record<string, unknown>): { stats?: string } =>
-    isCreationId(search.stats) ? { stats: search.stats } : {},
+  // ?stats=<id> opens that page's analytics (see StatsDrawer); ?claim=<name>
+  // opens a request for a protected company name (CompanyNamePanel).
+  validateSearch: (search: Record<string, unknown>): { stats?: string; claim?: string } => ({
+    ...(isCreationId(search.stats) ? { stats: search.stats } : {}),
+    ...(typeof search.claim === "string" && isStoredUsernameShape(normalizeUsername(search.claim))
+      ? { claim: normalizeUsername(search.claim) }
+      : {}),
+  }),
   loader: () => getLibrary(),
   staleTime: 0,
-  head: () => ({ meta: [{ title: "My creations · Imprint" }] }),
+  head: () => ({ meta: [{ title: "My creations · Identicuz" }] }),
   component: LibraryPage,
 });
 
@@ -69,7 +76,7 @@ function errorText(error: unknown, fallback: string): string {
 
 function LibraryPage() {
   const library = Route.useLoaderData();
-  const { stats } = Route.useSearch();
+  const { stats, claim } = Route.useSearch();
 
   return (
     <main
@@ -95,7 +102,7 @@ function LibraryPage() {
               Your Link Hubs and contact pages live here.
             </>
           ) : (
-            "Link Hubs and contact pages you made with Imprint, unlocked with your passcode."
+            "Link Hubs and contact pages you made with Identicuz, unlocked with your passcode."
           )}
         </p>
       </header>
@@ -106,6 +113,7 @@ function LibraryPage() {
           expiresAt={library.expiresAt}
           creations={library.creations}
           statsId={stats ?? null}
+          requestedName={claim ?? null}
         />
       ) : (
         <LockedLibrary emailRecovery={library.emailRecovery} />
@@ -224,7 +232,7 @@ function UnlockForm({ onLost }: { onLost: () => void }) {
           </Button>
         </div>
         <p id={hintId} className="text-xs text-muted-foreground">
-          Imprint showed it when you created your account. It unlocks your
+          Identicuz showed it when you created your account. It unlocks your
           creations on this device for {SESSION_DAYS} days. If you saved it in
           your password manager, it fills in for you.
         </p>
@@ -249,11 +257,13 @@ function UnlockedLibrary({
   expiresAt,
   creations,
   statsId,
+  requestedName,
 }: {
   username: string | null;
   expiresAt: number;
   creations: LibraryItem[];
   statsId: string | null;
+  requestedName: string | null;
 }) {
   const router = useRouter();
   const navigate = Route.useNavigate();
@@ -500,6 +510,8 @@ function UnlockedLibrary({
       )}
 
       <SecurityPanel username={username} />
+
+      {username ? <CompanyNamePanel requested={requestedName} /> : null}
 
       {tour.element}
 

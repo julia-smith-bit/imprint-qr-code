@@ -23,7 +23,7 @@ function send(body: EventBody) {
 
 /**
  * Counts this visit to a public page and returns a tracker for taps on it.
- * A visit opened from an Imprint QR (`?s=q`) counts as a scan; the marker is
+ * A visit opened from an Identicuz QR (`?s=q`) counts as a scan; the marker is
  * then removed from the address bar, so a link copied from here counts as a
  * link. Clicks carry the source of the visit they belong to.
  */

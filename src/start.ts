@@ -11,7 +11,7 @@ const securityHeaders = createMiddleware({ type: "request" }).server(async ({ ne
   try {
     if (!headers.has("content-security-policy")) {
       // No framing (clickjacking on the passcode screens), no plugins, no
-      // <base> hijacking, and forms only post back to Imprint.
+      // <base> hijacking, and forms only post back to Identicuz.
       headers.set(
         "content-security-policy",
         "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
