@@ -18,7 +18,7 @@ import {
  */
 export const Route = createFileRoute("/recover")({
   head: () => ({
-    meta: [{ title: "Recover your account · Imprint" }, { name: "robots", content: "noindex" }],
+    meta: [{ title: "Recover your account · Identicuz" }, { name: "robots", content: "noindex" }],
   }),
   component: RecoverPage,
 });

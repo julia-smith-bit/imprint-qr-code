@@ -1,4 +1,5 @@
 import { EMAIL_PATTERN, URL_MAX, normalizeLinkUrl } from "./addresses.ts";
+import { sanitizeCrop, sanitizeRatio, type ImageCrop } from "./crop.ts";
 import { FREE_ENTITLEMENTS, type Entitlements } from "./entitlements.ts";
 import { isImageId } from "./images.ts";
 import { clipGraphemes, normalizeText } from "./text.ts";
@@ -42,11 +43,14 @@ export const BANNER_UPLOAD = { max: 1920, maxChars: 700_000 } as const;
 export const PHOTO_UPLOAD = { max: 512, maxChars: 200_000, jpeg: true } as const;
 
 export type CreationKind = "links" | "contact";
-export type PageLayout = "simple" | "visual";
-export const PAGE_LAYOUTS: PageLayout[] = ["simple", "visual"];
+/** Link cards: a list, cover cards, or a bento grid of mixed-size tiles. */
+export type PageLayout = "simple" | "visual" | "bento";
+export const PAGE_LAYOUTS: PageLayout[] = ["simple", "visual", "bento"];
+/** Contact pages are a list or a bento grid (cover cards don't suit phone rows). */
+export const CONTACT_LAYOUTS: PageLayout[] = ["simple", "bento"];
 
 /**
- * `auto`: Imprint fetches the link's preview image (`previewFor` records which
+ * `auto`: Identicuz fetches the link's preview image (`previewFor` records which
  * URL it was fetched for). `upload`: the creator's own cover. `none`: no image.
  */
 export type ImageSource = "auto" | "upload" | "none";
@@ -61,6 +65,9 @@ export type LinkItem = {
   previewFor: string | null;
   /** Shown larger, on the accent color. */
   featured: boolean;
+  /** The cover's visible area (lib/crop.ts) and the cover's ratio it needs. */
+  crop?: ImageCrop;
+  ratio?: number;
 };
 
 export type HeaderItem = { type: "header"; id: string; text: string };
@@ -88,8 +95,21 @@ export type EmailLabel = (typeof EMAIL_LABELS)[number];
 
 export type ContactPhone = { label: PhoneLabel; value: string };
 export type ContactEmail = { label: EmailLabel; value: string };
-/** An extra link on a contact page ("Book a call"). */
-export type ContactLink = { id: string; label: string; url: string };
+/**
+ * An extra link on a contact page ("Book a call"). Its cover is found
+ * automatically for the bento layout; `previewFor` records the address it was
+ * fetched for, so a changed address fetches again.
+ */
+export type ContactLink = {
+  id: string;
+  label: string;
+  url: string;
+  imageId: string | null;
+  previewFor: string | null;
+  /** The cover's visible area and ratio, when one was chosen. */
+  crop?: ImageCrop;
+  ratio?: number;
+};
 
 export type ContactData = {
   name: string;
@@ -101,6 +121,11 @@ export type ContactData = {
   phone: string;
   email: string;
   website: string;
+  /** The website's cover (bento layout), and the address it was found for. */
+  websiteImageId: string | null;
+  websitePreviewFor: string | null;
+  websiteCrop?: ImageCrop;
+  websiteRatio?: number;
   pronouns: string;
   jobTitle: string;
   note: string;
@@ -112,6 +137,9 @@ export type ContactData = {
   socials: SocialProfile[];
   /** A portrait, shown in a circle; the logo stays the organization's mark. */
   photoImageId: string | null;
+  /** The portrait's visible area and ratio, when one was chosen. */
+  photoCrop?: ImageCrop;
+  photoRatio?: number;
 };
 
 export type LinkDraft = {
@@ -123,6 +151,8 @@ export type LinkDraft = {
   imageSource?: ImageSource;
   previewFor?: string | null;
   featured?: boolean;
+  crop?: unknown;
+  ratio?: unknown;
 };
 
 export type ItemDraft = LinkDraft | { type: "header" | "text"; id?: string; text: string };
@@ -191,7 +221,14 @@ function cleanLink(row: LinkDraft, url: string, label: string): Omit<LinkItem, "
   const imageId = source !== "none" && isImageId(row.imageId) ? row.imageId : null;
   const previewFor =
     source === "auto" && typeof row.previewFor === "string" ? row.previewFor : null;
-  return { label, url, imageId, imageSource: source, previewFor };
+  return { label, url, imageId, imageSource: source, previewFor, ...cleanArea(row.crop, row.ratio) };
+}
+
+/** A visible area with the ratio it needs, or nothing (both or neither). */
+export function cleanArea(crop: unknown, ratio: unknown): { crop?: ImageCrop; ratio?: number } {
+  const cleanRatio = sanitizeRatio(ratio);
+  const cleanCrop = cleanRatio ? sanitizeCrop(crop) : undefined;
+  return cleanRatio && cleanCrop ? { crop: cleanCrop, ratio: cleanRatio } : {};
 }
 
 export type LinksSanitize =
@@ -380,13 +417,49 @@ export type ContactSanitize =
 
 /** What a contact draft or a stored page may hold (both shapes, before checks). */
 export type ContactInput = Partial<
-  Omit<ContactData, "phones" | "emails" | "links" | "socials">
+  Omit<
+    ContactData,
+    | "phones"
+    | "emails"
+    | "links"
+    | "socials"
+    | "websiteImageId"
+    | "websitePreviewFor"
+    | "websiteCrop"
+    | "websiteRatio"
+    | "photoCrop"
+    | "photoRatio"
+  >
 > & {
   phones?: readonly { label?: unknown; value?: unknown }[];
   emails?: readonly { label?: unknown; value?: unknown }[];
-  links?: readonly { id?: unknown; label?: unknown; url?: unknown }[];
+  links?: readonly {
+    id?: unknown;
+    label?: unknown;
+    url?: unknown;
+    imageId?: unknown;
+    previewFor?: unknown;
+    crop?: unknown;
+    ratio?: unknown;
+  }[];
   socials?: unknown;
+  websiteImageId?: unknown;
+  websitePreviewFor?: unknown;
+  websiteCrop?: unknown;
+  websiteRatio?: unknown;
+  photoCrop?: unknown;
+  photoRatio?: unknown;
 };
+
+/** A found cover, kept only while it belongs to this address. */
+function cleanCover(
+  imageId: unknown,
+  previewFor: unknown,
+  url: string,
+): { imageId: string | null; previewFor: string | null } {
+  if (previewFor !== url) return { imageId: null, previewFor: null };
+  return { imageId: isImageId(imageId) ? imageId : null, previewFor: url };
+}
 
 function oneOf<T extends string>(list: readonly T[], value: unknown, fallback: T): T {
   return list.includes(value as T) ? (value as T) : fallback;
@@ -481,7 +554,13 @@ export function sanitizeContact(input: ContactInput, options: SanitizeOptions = 
       if (reading) continue;
       return fail(`Use at most ${entitlements.maxContactLinks} extra links.`);
     }
-    links.push({ id: idFor(row?.id), label, url });
+    links.push({
+      id: idFor(row?.id),
+      label,
+      url,
+      ...cleanCover(row?.imageId, row?.previewFor, url),
+      ...cleanArea(row?.crop, row?.ratio),
+    });
   }
 
   let socials: SocialProfile[];
@@ -498,6 +577,11 @@ export function sanitizeContact(input: ContactInput, options: SanitizeOptions = 
   }
 
   const photoImageId = isImageId(input.photoImageId) ? input.photoImageId : null;
+  const photoArea = cleanArea(input.photoCrop, input.photoRatio);
+  const websiteArea = website ? cleanArea(input.websiteCrop, input.websiteRatio) : {};
+  const websiteCover = website
+    ? cleanCover(input.websiteImageId, input.websitePreviewFor, website)
+    : { imageId: null, previewFor: null };
 
   if (!name) {
     const anything =
@@ -514,6 +598,9 @@ export function sanitizeContact(input: ContactInput, options: SanitizeOptions = 
       phone: phones[0]?.value ?? "",
       email: emails[0]?.value ?? "",
       website,
+      websiteImageId: websiteCover.imageId,
+      websitePreviewFor: websiteCover.previewFor,
+      ...(websiteArea.crop ? { websiteCrop: websiteArea.crop, websiteRatio: websiteArea.ratio } : {}),
       pronouns,
       jobTitle,
       note,
@@ -523,6 +610,7 @@ export function sanitizeContact(input: ContactInput, options: SanitizeOptions = 
       links,
       socials,
       photoImageId,
+      ...(photoArea.crop ? { photoCrop: photoArea.crop, photoRatio: photoArea.ratio } : {}),
     },
   };
 }
@@ -633,5 +721,11 @@ export function contactToVCard(
 }
 
 export function isPageLayout(value: unknown): value is PageLayout {
-  return value === "simple" || value === "visual";
+  return value === "simple" || value === "visual" || value === "bento";
+}
+
+/** The layouts a page of this kind may use; anything else shows as a list. */
+export function layoutFor(kind: CreationKind, value: unknown): PageLayout {
+  if (!isPageLayout(value)) return "simple";
+  return kind === "contact" && !CONTACT_LAYOUTS.includes(value) ? "simple" : value;
 }

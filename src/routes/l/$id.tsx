@@ -12,18 +12,18 @@ import {
 import { pageBanner, useResolvedTheme } from "@/components/page-theme-context";
 import { usePageTracking } from "@/components/use-page-tracking";
 import { getPublicCreation } from "@/lib/creations.functions";
-import type { LinksData, PageLayout } from "@/lib/creations";
+import { isPageLayout, type LinksData, type PageLayout } from "@/lib/creations";
 import { pageBlocks, pageSocials } from "@/lib/link-hub";
 import { resolveTheme } from "@/lib/theme";
 
 export const Route = createFileRoute("/l/$id")({
   loader: ({ params }) => getPublicCreation({ data: { id: params.id, kind: "links" } }),
   head: ({ loaderData }) => {
-    const title = loaderData?.title ? `${loaderData.title} · Imprint` : "Links · Imprint";
+    const title = loaderData?.title ? `${loaderData.title} · Identicuz` : "Links · Identicuz";
     const bio = loaderData?.kind === "links" ? loaderData.data.bio : "";
     const description =
       bio.replace(/\s+/g, " ").slice(0, 160) ||
-      "A page of links, opened from an Imprint QR code.";
+      "A page of links, opened from an Identicuz QR code.";
     return {
       meta: [
         { title },
@@ -41,7 +41,7 @@ export const Route = createFileRoute("/l/$id")({
 function LinksPage() {
   const page = Route.useLoaderData();
   const { id } = Route.useParams();
-  const { trackClick } = usePageTracking(id);
+  const { trackClick, trackShare } = usePageTracking(id);
   const theme = useResolvedTheme(page?.theme);
 
   if (!page || page.kind !== "links") {
@@ -54,10 +54,11 @@ function LinksPage() {
 
   const heading = page.title || "Links";
   return (
-    <PublicPageShell theme={theme}>
+    <PublicPageShell theme={theme} share={{ title: heading, onShare: trackShare }}>
       <div className="stagger-in flex flex-col gap-8 pt-4 sm:pt-8">
         <PageHeading
           title={heading}
+          verified={page.verifiedOrg}
           subtitle={page.data.bio || undefined}
           banner={pageBanner(theme)}
           media={
@@ -94,7 +95,7 @@ function LinkHub({
   useEffect(() => {
     try {
       const saved = localStorage.getItem(VIEW_KEY + pageId);
-      if (saved === "simple" || saved === "visual") setLayout(saved);
+      if (isPageLayout(saved)) setLayout(saved);
     } catch {
       // storage blocked: keep the creator's default
     }

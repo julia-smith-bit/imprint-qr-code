@@ -14,9 +14,17 @@ import {
   PublicPageFooter,
 } from "@/components/public-page";
 import { ChoiceTiles, type ChoiceOption } from "@/components/studio/choice-tiles";
-import { imagePreview, type ContactDraft, type LinksDraft } from "@/components/studio/drafts";
+import { PageCorners, PageDock } from "@/components/page-corner-bar";
+import {
+  imagePreview,
+  type ContactDraft,
+  type FoundCover,
+  type LinksDraft,
+} from "@/components/studio/drafts";
 import type { CreationKind } from "@/lib/creations";
-import { contactPreview, linksPreview } from "@/lib/page-preview";
+import { imageSrc } from "@/lib/images";
+import { contactPreview, linksPreview, type PreviewCover } from "@/lib/page-preview";
+import { cn } from "@/lib/utils";
 
 /**
  * The widths the preview renders at before scaling to fit: the public page's
@@ -33,6 +41,14 @@ const SIZE_OPTIONS: readonly ChoiceOption<PreviewSize>[] = [
 const PREVIEW_IMAGE_ID = "previewphoto00000000";
 
 function ignore() {}
+
+/** A found cover as the preview shows it (only while its row keeps that address). */
+function previewCover(cover: FoundCover | undefined): PreviewCover | null {
+  const src = cover?.upload ?? (cover?.imageId ? imageSrc(cover.imageId) : null);
+  return cover && src && cover.previewFor
+    ? { src, for: cover.previewFor, crop: cover.crop, ratio: cover.ratio }
+    : null;
+}
 
 /**
  * The Link tab: the page as visitors will see it, drawn from the draft so it
@@ -124,6 +140,7 @@ export function PagePreviewCard({
             imageId: PREVIEW_IMAGE_ID,
             focus: style.banner.focus,
             ...(style.banner.ratio ? { ratio: style.banner.ratio } : {}),
+            ...(style.banner.ratio && style.banner.crop ? { crop: style.banner.crop } : {}),
             display: style.banner.display,
             height: style.banner.height,
             fade: style.banner.fade,
@@ -135,10 +152,13 @@ export function PagePreviewCard({
   );
   const photo = bannerSrc ? theme.photo : null;
   const banner =
-    bannerSrc && photo?.display === "framed" ? { src: bannerSrc, focus: photo.focus } : null;
+    bannerSrc && photo?.display === "framed"
+      ? { src: bannerSrc, focus: photo.focus, crop: photo.crop, ratio: photo.ratio }
+      : null;
   const backdrop = bannerSrc && photo && photo.display !== "framed" ? photo : null;
   let empty: boolean;
   let body: ReactNode;
+  let shareTitle: string;
   if (pageKind === "links") {
     const page = linksPreview({
       title: linksDraft.title,
@@ -154,6 +174,8 @@ export function PagePreviewCard({
               url: row.url,
               imageSrc: imagePreview(row.image),
               featured: row.featured,
+              crop: row.crop,
+              ratio: row.ratio,
             }
           : { type: row.type, id: row.key, text: row.text },
       ),
@@ -165,6 +187,7 @@ export function PagePreviewCard({
       socialsAt: linksDraft.socialsAt,
     });
     const heading = page.title || "Links";
+    shareTitle = heading;
     empty = page.empty;
     body = (
       <>
@@ -194,7 +217,12 @@ export function PagePreviewCard({
       address: contactDraft.address,
       phones: contactDraft.phones,
       emails: contactDraft.emails,
-      links: contactDraft.links.map((row) => ({ id: row.key, label: row.label, url: row.url })),
+      links: contactDraft.links.map((row) => ({
+        id: row.key,
+        label: row.label,
+        url: row.url,
+        cover: previewCover(row.cover),
+      })),
       socials: contactDraft.socials.map((row) => ({
         id: row.key,
         platform: row.platform,
@@ -202,8 +230,12 @@ export function PagePreviewCard({
       })),
       logoSrc: imagePreview(contactDraft.logo),
       photoSrc: imagePreview(contactDraft.photo),
+      photoArea: contactDraft.photoArea,
+      layout: contactDraft.layout,
+      websiteCover: previewCover(contactDraft.websiteCover),
     });
     empty = contact.empty;
+    shareTitle = contact.name;
     body = <ContactPageBody view={contact} banner={banner} />;
   }
 
@@ -231,11 +263,20 @@ export function PagePreviewCard({
               }
             >
               {/* The public page's shell and body (routes/l, routes/c), minus the full-height viewport. */}
-              <div className="mx-auto flex w-full max-w-md flex-col px-4 pb-12 pt-8">
+              {/* Its Identicuz mark and Share: the top corners on a phone, the dock on a desktop. */}
+              {size === "phone" ? <PageCorners title={shareTitle} preview /> : null}
+              <div
+                className={cn(
+                  "mx-auto flex w-full max-w-md flex-col px-4",
+                  size === "phone" && backdrop?.display !== "banner" ? "pt-[4.5rem]" : "pt-8",
+                  size === "phone" ? "pb-12" : "pb-36",
+                )}
+              >
                 {backdrop ? <PhotoSpacer photo={backdrop} /> : null}
                 <div className="stagger-in flex flex-col gap-8 pt-4 sm:pt-8">{body}</div>
                 <PublicPageFooter />
               </div>
+              {size === "desktop" ? <PageDock title={shareTitle} preview /> : null}
             </ScaledPage>
           </ThemeScope>
         )}

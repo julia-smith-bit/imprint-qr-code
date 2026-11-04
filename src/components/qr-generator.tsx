@@ -64,6 +64,8 @@ import {
   linksRequest,
   mergeContactResult,
   mergeLinksResult,
+  upgradeContactDraft,
+  upgradeLinksDraft,
   type ContactDraft,
   type LinksDraft,
 } from "@/components/studio/drafts";
@@ -423,8 +425,9 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     let cancelled = false;
     if (pageKind === "links") {
       setLinksBackup(null);
-      void readOfferedDraft<LinksDraft>(owner, "links", linksId).then((backup) => {
-        if (cancelled || !backup) return;
+      void readOfferedDraft<LinksDraft>(owner, "links", linksId).then((stored) => {
+        if (cancelled || !stored) return;
+        const backup = { ...stored, draft: upgradeLinksDraft(stored.draft) };
         const differs =
           draftSignature(backup.draft, linksRequest) !==
           draftSignature(linksDraftRef.current, linksRequest);
@@ -432,8 +435,9 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
       });
     } else {
       setContactBackup(null);
-      void readOfferedDraft<ContactDraft>(owner, "contact", contactId).then((backup) => {
-        if (cancelled || !backup) return;
+      void readOfferedDraft<ContactDraft>(owner, "contact", contactId).then((stored) => {
+        if (cancelled || !stored) return;
+        const backup = { ...stored, draft: upgradeContactDraft(stored.draft) };
         const differs =
           draftSignature(backup.draft, contactRequest) !==
           draftSignature(contactDraftRef.current, contactRequest);
@@ -712,7 +716,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
           </div>
         </div>
         <h1 className="font-display text-4xl leading-tight tracking-display text-foreground sm:text-5xl">
-          Imprint
+          Identicuz
         </h1>
         <p className="max-w-md text-base text-muted-foreground">
           Build a Link Hub or a contact page, or encode any text. The mark
@@ -901,6 +905,9 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
               onStyle={(update) =>
                 setContactDraft((current) => ({ ...current, ...update(current) }))
               }
+              pageKind="contact"
+              layout={contactDraft.layout}
+              onLayout={(layout) => setContactDraft((current) => ({ ...current, layout }))}
               logoSrc={imagePreview(contactDraft.logo)}
               sampleTitle={contactDraft.name}
             />

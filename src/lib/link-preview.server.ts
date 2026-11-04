@@ -10,7 +10,7 @@ const HTML_MAX = 512_000;
 export const AUTO_IMAGE_MAX = 1_500_000;
 const REDIRECTS_MAX = 3;
 const USER_AGENT =
-  "Mozilla/5.0 (compatible; ImprintPreview/1.0; +https://imprint-qr.netlify.app)";
+  "Mozilla/5.0 (compatible; IdenticuzPreview/1.0; +https://identicuz.com)";
 
 type Fetched = {
   url: string;

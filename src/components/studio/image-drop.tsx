@@ -1,7 +1,10 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import { ImagePlus, X } from "lucide-react";
+import { Crop, ImagePlus, X } from "lucide-react";
+import { CropEditor } from "@/components/studio/crop-editor";
 import { Label } from "@/components/ui/label";
+import { coverArea } from "@/lib/crop";
 import { readImageFile } from "@/lib/qr-client";
+import type { CropSetting } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 const ACCEPT = "image/png,image/jpeg,image/webp,image/svg+xml,image/gif";
@@ -87,6 +90,9 @@ export function LogoDrop({
   limits,
   noun = "logo",
   onChange,
+  area,
+  onArea,
+  round = false,
 }: {
   label: string;
   hint: string;
@@ -95,8 +101,15 @@ export function LogoDrop({
   /** What the well asks for ("Drop a photo…"). */
   noun?: string;
   onChange: (upload: string | null) => void;
+  /** The visible area (lib/crop.ts); with onArea, the image can be adjusted. */
+  area?: CropSetting | null;
+  onArea?: (area: CropSetting | null) => void;
+  /** Shown in a circle (a portrait): the editor draws it. */
+  round?: boolean;
 }) {
   const labelId = useId();
+  const editorId = useId();
+  const [adjusting, setAdjusting] = useState(false);
   const { error, setError, pick } = useImagePicker(limits, (dataUrl) => onChange(dataUrl));
 
   return (
@@ -152,6 +165,35 @@ export function LogoDrop({
           </span>
         )}
       </ImageInput>
+      {preview && onArea ? (
+        <button
+          type="button"
+          aria-expanded={adjusting}
+          aria-controls={editorId}
+          onClick={() => setAdjusting((open) => !open)}
+          className="inline-flex min-h-8 items-center gap-1 self-start text-sm text-foreground underline decoration-border underline-offset-4"
+        >
+          <Crop className="size-3.5" aria-hidden />
+          {adjusting ? "Done adjusting" : "Adjust visible area"}
+        </button>
+      ) : null}
+      {preview && onArea && adjusting ? (
+        <div id={editorId}>
+          <CropEditor
+            src={preview}
+            ratio={area?.ratio ?? null}
+            crop={area?.crop ?? null}
+            defaultCrop={(ratio) => (round ? coverArea(1, ratio) : { x: 0, y: 0, w: 1, h: 1 })}
+            frames={round ? [{ aspect: 1, round: true }] : []}
+            caption={
+              round
+                ? "The bright area always shows in full; the dashed circle is the portrait."
+                : `The bright area is the part of the ${noun} the page shows.`
+            }
+            onChange={(crop, ratio) => onArea(crop ? { crop, ratio } : null)}
+          />
+        </div>
+      ) : null}
       {error ? (
         <p className="text-sm text-destructive" role="alert">
           {error}

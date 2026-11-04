@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo } from "react";
+import type { ImageCrop } from "@/lib/crop";
 import { imageSrc } from "@/lib/images";
 import {
   DEFAULT_THEME,
@@ -12,13 +13,19 @@ import {
  * A framed photo of a stored page, as PageHeading shows it (a banner or
  * whole-page photo is drawn by the page shell instead).
  */
-export function pageBanner(theme: ResolvedTheme): { src: string; focus: BannerFocus } | null {
-  return theme.photo?.display === "framed"
-    ? { src: imageSrc(theme.photo.imageId), focus: theme.photo.focus }
+export function pageBanner(theme: ResolvedTheme): {
+  src: string;
+  focus: BannerFocus;
+  crop: ImageCrop | null;
+  ratio: number | null;
+} | null {
+  const photo = theme.photo;
+  return photo?.display === "framed"
+    ? { src: imageSrc(photo.imageId), focus: photo.focus, crop: photo.crop, ratio: photo.ratio }
     : null;
 }
 
-/** Paper, Imprint's own look: the theme of every page that hasn't chosen one. */
+/** Paper, Identicuz's own look: the theme of every page that hasn't chosen one. */
 export const DEFAULT_RESOLVED = resolveTheme(DEFAULT_THEME);
 
 /** The theme of the public page being rendered; Paper outside any ThemeScope. */

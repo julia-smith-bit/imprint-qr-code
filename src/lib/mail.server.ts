@@ -5,7 +5,7 @@ import { hasSecret } from "@/lib/secrets.server";
 /**
  * Outgoing mail through Resend's HTTP API (no SDK).
  *
- * - "resend": RESEND_API_KEY, IMPRINT_MAIL_FROM (e.g. `Imprint <security@your.domain>`,
+ * - "resend": RESEND_API_KEY, IMPRINT_MAIL_FROM (e.g. `Identicuz <security@your.domain>`,
  *   on a domain verified in Resend) and IMPRINT_EMAIL_KEY are all set.
  * - "console": local dev without them. Mail is printed to the server log, so
  *   the email features can be tried end to end.

@@ -74,7 +74,7 @@ async function exportCsv(request: Request, id: string): Promise<Response> {
     status: 200,
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="imprint-${stem}-${days}d.csv"`,
+      "Content-Disposition": `attachment; filename="identicuz-${stem}-${days}d.csv"`,
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
     },

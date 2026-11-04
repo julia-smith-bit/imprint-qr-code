@@ -93,6 +93,11 @@ export function ClaimUsername({
         : current.state === "available"
           ? { tone: "ok" as const, text: `@${username} is available` }
           : { tone: "error" as const, text: current.message ?? "Try another username." };
+  // A company's own name: tell its people how to get it.
+  const companyNote =
+    current?.state === "protected" && current.company?.exact
+      ? `Represent ${current.company.name}? Pick another username for now, then request @${current.company.handle} in My creations.`
+      : null;
 
   return (
     <form
@@ -110,8 +115,8 @@ export function ClaimUsername({
           </h2>
           <p className="text-sm text-muted-foreground">
             {mode === "create"
-              ? "It names your Imprint account. Next you'll get a passcode that unlocks your pages from any device."
-              : "Imprint accounts now have a username. Pick yours to keep saving pages."}
+              ? "It names your Identicuz account. Next you'll get a passcode that unlocks your pages from any device."
+              : "Identicuz accounts now have a username. Pick yours to keep saving pages."}
           </p>
         </div>
       </div>
@@ -154,9 +159,10 @@ export function ClaimUsername({
           {status?.tone === "ok" ? <Check className="size-4" aria-hidden /> : null}
           {status?.text ?? ""}
         </p>
+        {companyNote ? <p className="text-sm text-muted-foreground">{companyNote}</p> : null}
         <p id={hintId} className="text-xs text-muted-foreground">
-          3–20 letters, numbers or underscores, starting with a letter. It can't
-          be changed later.
+          3–30 letters, numbers, hyphens or underscores, starting with a letter.
+          It can't be changed later.
         </p>
       </div>
       <Button type="submit" disabled={!ready}>

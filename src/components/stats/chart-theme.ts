@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 /**
- * One place for how Imprint charts look, so every recharts chart reads as
+ * One place for how Identicuz charts look, so every recharts chart reads as
  * part of the same app. Colours are the `@theme` tokens in styles.css (SVG
  * presentation attributes resolve `var()`), so a palette change there
  * restyles every chart.

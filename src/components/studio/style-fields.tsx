@@ -3,6 +3,7 @@ import {
   AlignCenter,
   AlignLeft,
   ImagePlus,
+  LayoutDashboard,
   LayoutGrid,
   RotateCcw,
   Rows3,
@@ -25,6 +26,8 @@ import {
   TintGlyph,
 } from "@/components/studio/studio-glyphs";
 import { ThemeColorField } from "@/components/studio/color-field";
+import { CropEditor, type CropFrame } from "@/components/studio/crop-editor";
+import { coverArea } from "@/lib/crop";
 import { NO_BANNER, imagePreview, type StyleDraft } from "@/components/studio/drafts";
 import { ImageInput, useImagePicker } from "@/components/studio/image-drop";
 import { Button } from "@/components/ui/button";
@@ -123,7 +126,20 @@ const BLUR_OPTIONS: readonly ChoiceOption<"off" | "soft">[] = [
 const LAYOUT_OPTIONS: readonly ChoiceOption<PageLayout>[] = [
   { value: "simple", label: "Simple", hint: "Label and address", icon: <Rows3 /> },
   { value: "visual", label: "Visual", hint: "Cover image cards", icon: <LayoutGrid /> },
+  { value: "bento", label: "Bento", hint: "Mixed-size tiles", icon: <LayoutDashboard /> },
 ];
+
+/** Contact pages: rows or tiles (cover cards don't suit phone and email rows). */
+const CONTACT_LAYOUT_OPTIONS: readonly ChoiceOption<PageLayout>[] = [
+  { value: "simple", label: "List", hint: "One row each", icon: <Rows3 /> },
+  { value: "bento", label: "Bento", hint: "Mixed-size tiles", icon: <LayoutDashboard /> },
+];
+
+const LAYOUT_SUMMARIES: Record<PageLayout, string> = {
+  simple: "Simple: label and address",
+  visual: "Visual: cover image cards",
+  bento: "Bento: mixed-size tiles",
+};
 
 /** Names for the folded summaries. */
 const CORNER_NAMES: Record<Corners, string> = { sharp: "Sharp", soft: "Soft", round: "Round" };
@@ -189,14 +205,17 @@ export function StyleFields({
   onStyle,
   layout,
   onLayout,
+  pageKind = "links",
   logoSrc,
   sampleTitle,
 }: {
   style: StyleDraft;
   onStyle: (update: (style: StyleDraft) => StyleDraft) => void;
-  /** Link Hubs only: the default link view. */
+  /** How links show (on a Link Hub, the view visitors start with). */
   layout?: PageLayout;
   onLayout?: (layout: PageLayout) => void;
+  /** Contact pages offer a list or tiles only. */
+  pageKind?: "links" | "contact";
   /** The page's logo, for "From my logo". */
   logoSrc: string | null;
   /** The page title, shown in each font. */
@@ -205,7 +224,12 @@ export function StyleFields({
   const theme = useResolvedTheme(style.theme);
   const preset = PRESETS[theme.presetId];
   const customized = Object.keys(style.theme).some(
-    (key) => key !== "v" && key !== "preset" && key !== "hideBranding" && key !== "banner",
+    (key) =>
+      key !== "v" &&
+      key !== "preset" &&
+      key !== "hideBranding" &&
+      key !== "banner" &&
+      key !== "logoCrop",
   );
 
   function setTheme(update: (theme: ThemeSettings) => Partial<ThemeSettings>) {
@@ -218,7 +242,13 @@ export function StyleFields({
   function choosePreset(id: PresetId) {
     onStyle((current) => ({
       ...current,
-      theme: sanitizeTheme({ v: 1, preset: id, hideBranding: current.theme.hideBranding }),
+      // The logo's visible area belongs to the logo, not the theme's look.
+      theme: sanitizeTheme({
+        v: 1,
+        preset: id,
+        hideBranding: current.theme.hideBranding,
+        logoCrop: current.theme.logoCrop,
+      }),
     }));
   }
 
@@ -356,14 +386,22 @@ export function StyleFields({
         <FoldSection
           id="style:layout"
           title="Link cards"
-          summary={layout === "visual" ? "Visual: cover image cards" : "Simple: label and address"}
-          hint="Visitors can switch views too. Covers are found automatically, or upload your own."
+          summary={
+            pageKind === "contact" && layout === "simple"
+              ? "List: one row each"
+              : LAYOUT_SUMMARIES[layout]
+          }
+          hint={
+            pageKind === "contact"
+              ? "Bento shows your details as tiles. Covers for your website and links are found automatically when you save."
+              : "Visitors can switch views too. Covers are found automatically, or upload your own."
+          }
         >
           <ChoiceTiles
             legend="Link cards"
             hideLegend
             value={layout}
-            options={LAYOUT_OPTIONS}
+            options={pageKind === "contact" ? CONTACT_LAYOUT_OPTIONS : LAYOUT_OPTIONS}
             onChange={onLayout}
           />
         </FoldSection>
@@ -623,8 +661,22 @@ function photoSummary(banner: StyleDraft["banner"], hasPhoto: boolean): string {
   if (banner.display === "page") {
     return `Whole page, ${banner.tint} tint${banner.blur ? ", blurred" : ""}`;
   }
-  if (banner.display === "framed") return "Framed above the title";
-  return `Banner, ${banner.height} height`;
+  const area = banner.crop ? ", your area" : "";
+  if (banner.display === "framed") return `Framed above the title${area}`;
+  return `Banner, ${banner.height} height${area}`;
+}
+
+/** Page widths the editor's dashed lines show: a phone, and a wide desktop window. */
+const GUIDE_PHONE = 390;
+const GUIDE_DESKTOP = 1440;
+/** The framed photo's shape (PageHeading's aspect-[3/1]). */
+const FRAMED_RATIO = 3;
+
+/** The frames the photo shows in: a wide screen and a phone, or the frame above the title. */
+function photoFrames(banner: StyleDraft["banner"], ratio: number): CropFrame[] {
+  if (banner.display === "framed") return [{ aspect: FRAMED_RATIO }];
+  const aspectAt = (width: number) => width / photoHeightPx(banner.height, ratio, width);
+  return [{ aspect: aspectAt(GUIDE_DESKTOP) }, { aspect: aspectAt(GUIDE_PHONE) }];
 }
 
 function BannerSection({
@@ -636,17 +688,20 @@ function BannerSection({
 }) {
   const preview = imagePreview(style.banner.image);
   const banner = style.banner;
-  // Older banners have no stored ratio: it is measured here, and saved with the next change.
+  // Older banners have no stored ratio: the editor measures it, saved with the next change.
   const [measured, setMeasured] = useState<number | null>(null);
-  const ratio = banner.ratio ?? measured;
-  const phoneShowsAll =
-    ratio !== null &&
-    visibleShare(photoHeightPx(banner.height, ratio, GUIDE_PHONE), GUIDE_PHONE, ratio) >= 0.999;
   const { error, pick } = useImagePicker(BANNER_UPLOAD, (upload) => {
     void imageRatio(upload).then((uploadRatio) =>
       onStyle((current) => ({
         ...current,
-        banner: { ...current.banner, image: { id: null, upload }, ratio: uploadRatio },
+        // A new photo starts with the usual look, no area chosen.
+        banner: {
+          ...current.banner,
+          image: { id: null, upload },
+          ratio: uploadRatio,
+          focus: NO_BANNER.focus,
+          crop: null,
+        },
       })),
     );
   });
@@ -672,6 +727,7 @@ function BannerSection({
         : 0,
     [banner.display, banner.tint, style.theme],
   );
+  const cropping = banner.display !== "page";
   return (
     <FoldSection
       id="style:photo"
@@ -679,22 +735,40 @@ function BannerSection({
       summary={photoSummary(banner, Boolean(preview))}
       hint={DISPLAY_HINTS[banner.display]}
     >
-      <ImageInput onFile={(file) => void pick(file)} label="Page photo" className="block">
-        {({ dragging }) => (
-          <span
-            className={cn(
-              "logo-well pressable relative overflow-hidden p-0",
-              dragging ? "border-foreground bg-card" : null,
-            )}
-          >
-            {preview ? (
-              <PhotoCropGuide
-                src={preview}
-                ratio={ratio}
-                banner={banner}
-                onRatio={(value) => setMeasured(value)}
-              />
-            ) : (
+      {preview && cropping ? (
+        <CropEditor
+          src={preview}
+          ratio={banner.ratio}
+          crop={banner.crop}
+          defaultCrop={(ratio) =>
+            coverArea(photoFrames(banner, ratio)[0]!.aspect, ratio, 50, banner.focus)
+          }
+          frames={
+            (banner.ratio ?? measured) ? photoFrames(banner, (banner.ratio ?? measured)!) : []
+          }
+          caption={
+            banner.display === "banner"
+              ? "The bright area always shows in full; the dashed lines are what a wide screen and a phone show around it."
+              : "The bright area always shows in full; the dashed line is the frame above the title."
+          }
+          onChange={(crop, ratio) => {
+            setMeasured(ratio);
+            set({ crop, ratio });
+          }}
+        />
+      ) : preview ? (
+        <div className="logo-well relative overflow-hidden p-0">
+          <img src={preview} alt="" className="mx-auto block max-h-72 w-full object-contain" />
+        </div>
+      ) : (
+        <ImageInput onFile={(file) => void pick(file)} label="Page photo" className="block">
+          {({ dragging }) => (
+            <span
+              className={cn(
+                "logo-well pressable relative overflow-hidden p-0",
+                dragging ? "border-foreground bg-card" : null,
+              )}
+            >
               <span className="flex min-h-[4.75rem] w-full items-center gap-3 px-4 py-3">
                 <span className="flex size-14 shrink-0 items-center justify-center rounded-lg bg-well text-muted-foreground">
                   <ImagePlus className="size-5" aria-hidden />
@@ -704,19 +778,10 @@ function BannerSection({
                   <span className="mt-0.5 block text-xs">Wide photos work best</span>
                 </span>
               </span>
-            )}
-          </span>
-        )}
-      </ImageInput>
-      {preview && banner.display !== "page" ? (
-        <p className="-mt-1 text-xs text-muted-foreground">
-          {banner.display === "banner"
-            ? phoneShowsAll
-              ? "The bright area is what a wide screen shows; a phone shows the whole photo."
-              : "The bright area is what a wide screen shows; the dashed line, a phone."
-            : "The bright area is what the frame shows."}
-        </p>
-      ) : null}
+            </span>
+          )}
+        </ImageInput>
+      )}
       {preview ? (
         <>
           <ChoiceTiles
@@ -725,9 +790,6 @@ function BannerSection({
             options={DISPLAY_OPTIONS}
             onChange={(display) => set({ display })}
           />
-          {banner.display !== "page" ? (
-            <FocusSlider value={banner.focus} onChange={(focus) => set({ focus })} />
-          ) : null}
           {banner.display === "banner" ? (
             <div className="grid gap-4 sm:grid-cols-2">
               <ChoiceTiles
@@ -766,14 +828,24 @@ function BannerSection({
               darker background color shows more of it.
             </p>
           ) : null}
-          <button
-            type="button"
-            onClick={() => onStyle((current) => ({ ...current, banner: NO_BANNER }))}
-            className="pressable inline-flex h-9 items-center gap-1 self-start rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
-          >
-            <X className="size-4" aria-hidden />
-            Remove photo
-          </button>
+          <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
+            <ImageInput onFile={(file) => void pick(file)} label="Replace photo">
+              {() => (
+                <span className="pressable inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground">
+                  <ImagePlus className="size-4" aria-hidden />
+                  Replace photo
+                </span>
+              )}
+            </ImageInput>
+            <button
+              type="button"
+              onClick={() => onStyle((current) => ({ ...current, banner: NO_BANNER }))}
+              className="pressable inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-4" aria-hidden />
+              Remove photo
+            </button>
+          </div>
         </>
       ) : null}
       {error ? (
@@ -783,117 +855,6 @@ function BannerSection({
       ) : null}
     </FoldSection>
   );
-}
-
-/** Page widths the crop guide shows: a phone, and a wide desktop window. */
-const GUIDE_PHONE = 390;
-const GUIDE_DESKTOP = 1440;
-/** The framed photo's shape (PageHeading's aspect-[3/1]). */
-const FRAMED_RATIO = 3;
-
-/** How much of the photo's height a frame this tall shows at this width (0–1). */
-function visibleShare(frameHeight: number, width: number, ratio: number): number {
-  return Math.min(1, frameHeight / (width / ratio));
-}
-
-/**
- * The whole photo, with the band each screen keeps: the bright area for a
- * wide screen (or the frame), a dashed line for a phone. It follows the
- * position slider, so creators see the crop instead of guessing it.
- */
-function PhotoCropGuide({
-  src,
-  ratio,
-  banner,
-  onRatio,
-}: {
-  src: string;
-  ratio: number | null;
-  banner: StyleDraft["banner"];
-  onRatio: (ratio: number) => void;
-}) {
-  const shown = ratio ?? FRAMED_RATIO;
-  // Tall photos are narrowed so the guide stays a sensible height.
-  const width = `${(shown / Math.max(shown, 2)) * 100}%`;
-  let main: number | null = null;
-  let phone: number | null = null;
-  if (banner.display === "banner") {
-    main = visibleShare(photoHeightPx(banner.height, ratio, GUIDE_DESKTOP), GUIDE_DESKTOP, shown);
-    phone = visibleShare(photoHeightPx(banner.height, ratio, GUIDE_PHONE), GUIDE_PHONE, shown);
-  } else if (banner.display === "framed") {
-    main = Math.min(1, shown / FRAMED_RATIO);
-  }
-  const band = (share: number) => ({
-    top: `${(1 - share) * banner.focus}%`,
-    height: `${share * 100}%`,
-  });
-  return (
-    <span
-      className="relative mx-auto block overflow-hidden"
-      style={{ width, aspectRatio: String(shown) }}
-    >
-      <img
-        src={src}
-        alt=""
-        className="block size-full object-cover"
-        onLoad={(event) => {
-          const { naturalWidth, naturalHeight } = event.currentTarget;
-          if (naturalWidth > 0 && naturalHeight > 0)
-            onRatio(roundRatio(naturalWidth / naturalHeight));
-        }}
-      />
-      {main !== null && main < 0.999 ? (
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 rounded-[2px] shadow-[0_0_0_9999px_rgb(0_0_0/0.45)] outline outline-2 outline-white"
-          style={band(main)}
-        />
-      ) : null}
-      {phone !== null && phone < 0.999 ? (
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-x-1 border-2 border-dashed border-white/90"
-          style={band(phone)}
-        />
-      ) : null}
-    </span>
-  );
-}
-
-/** Which band of the photo stays in view: top to bottom, as a percentage. */
-function FocusSlider({ value, onChange }: { value: number; onChange: (value: number) => void }) {
-  const id = useId();
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-xs text-muted-foreground">
-        Position
-      </label>
-      <input
-        id={id}
-        type="range"
-        min={0}
-        max={100}
-        step={1}
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-        aria-label="Photo position"
-        aria-valuetext={focusLabel(value)}
-        className="h-9 w-full cursor-pointer accent-foreground"
-      />
-      <div className="flex justify-between text-xs text-muted-foreground" aria-hidden>
-        <span>Top</span>
-        <span>Center</span>
-        <span>Bottom</span>
-      </div>
-    </div>
-  );
-}
-
-function focusLabel(value: number): string {
-  if (value <= 5) return "Top";
-  if (value >= 95) return "Bottom";
-  if (value >= 45 && value <= 55) return "Center";
-  return `${value}% from the top`;
 }
 
 function roundRatio(value: number): number {

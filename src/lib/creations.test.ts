@@ -4,6 +4,7 @@ import {
   BIO_MAX,
   cleanBio,
   contactTargets,
+  layoutFor,
   linkHost,
   linksTargets,
   mapsUrl,
@@ -405,6 +406,95 @@ describe("contact pages (lists, links, profiles)", () => {
       mapsUrl("12 Queen St W\nToronto"),
       "https://www.google.com/maps/search/?api=1&query=12%20Queen%20St%20W%2C%20Toronto",
     );
+  });
+});
+
+describe("bento layout and contact covers", () => {
+  it("lets Link Hubs use every layout and contact pages a list or bento", () => {
+    assert.equal(layoutFor("links", "bento"), "bento");
+    assert.equal(layoutFor("links", "visual"), "visual");
+    assert.equal(layoutFor("contact", "bento"), "bento");
+    assert.equal(layoutFor("contact", "visual"), "simple");
+    assert.equal(layoutFor("links", "mosaic"), "simple");
+  });
+
+  it("keeps a found cover only while the address it was found for stays", () => {
+    const image = "abcdefghij0123456789";
+    const result = sanitizeContact({
+      name: "Ada",
+      website: "example.com",
+      websiteImageId: image,
+      websitePreviewFor: "https://example.com/",
+      links: [
+        { id: "lnk00001", label: "Book", url: "example.com/book", imageId: image, previewFor: "https://example.com/book" },
+        { id: "lnk00002", label: "Moved", url: "example.com/new", imageId: image, previewFor: "https://example.com/old" },
+        { id: "lnk00003", label: "Odd", url: "example.com/odd", imageId: "nope", previewFor: "https://example.com/odd" },
+      ],
+    });
+    assert.equal(result.state, "ready");
+    if (result.state !== "ready") return;
+    assert.equal(result.data.websiteImageId, image);
+    assert.deepEqual(
+      result.data.links.map((link) => [link.imageId, link.previewFor]),
+      [
+        [image, "https://example.com/book"],
+        [null, null],
+        // Looked for, nothing usable: not fetched again until the address changes.
+        [null, "https://example.com/odd"],
+      ],
+    );
+    // Older pages have no covers.
+    const old = parseContactData(JSON.stringify({ name: "Ada", links: [{ id: "lnk00001", label: "A", url: "example.com" }] }));
+    assert.equal(old?.websiteImageId, null);
+    assert.equal(old?.links[0]?.imageId, null);
+  });
+});
+
+describe("visible areas", () => {
+  const crop = { x: 0.1, y: 0, w: 0.5, h: 1 };
+
+  it("keeps a link cover's area with its ratio, and drops odd ones", () => {
+    const result = sanitizeLinksPage({
+      title: "",
+      items: [
+        { type: "link", label: "A", url: "a.example", crop, ratio: 1.5 },
+        { type: "link", label: "B", url: "b.example", crop },
+        { type: "link", label: "C", url: "c.example", crop: { x: 0.9, y: 0, w: 0.5, h: 1 }, ratio: 1 },
+      ],
+    });
+    assert.equal(result.state, "ready");
+    if (result.state !== "ready") return;
+    assert.deepEqual(
+      result.data.links.map((link) => [link.crop, link.ratio]),
+      [
+        [crop, 1.5],
+        [undefined, undefined],
+        [undefined, undefined],
+      ],
+    );
+    // Stored and read back unchanged.
+    const again = parseLinksData(serializeLinksData(result.data));
+    assert.deepEqual(again.links[0]?.crop, crop);
+  });
+
+  it("keeps the contact portrait's and covers' areas", () => {
+    const result = sanitizeContact({
+      name: "Ada",
+      website: "example.com",
+      websiteCrop: crop,
+      websiteRatio: 2,
+      photoCrop: crop,
+      photoRatio: 0.75,
+      links: [{ id: "lnk00001", label: "Book", url: "example.com/book", crop, ratio: 1 }],
+    });
+    assert.equal(result.state, "ready");
+    if (result.state !== "ready") return;
+    assert.deepEqual([result.data.websiteCrop, result.data.websiteRatio], [crop, 2]);
+    assert.deepEqual([result.data.photoCrop, result.data.photoRatio], [crop, 0.75]);
+    assert.deepEqual([result.data.links[0]?.crop, result.data.links[0]?.ratio], [crop, 1]);
+    // Older pages have none.
+    const old = parseContactData(JSON.stringify({ name: "Ada" }));
+    assert.equal(old?.photoCrop, undefined);
   });
 });
 

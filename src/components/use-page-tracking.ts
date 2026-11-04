@@ -4,6 +4,7 @@ import {
   QR_VALUE,
   type ContactAction,
   type EventBody,
+  type ShareChannel,
   type EventSource,
 } from "@/lib/analytics";
 
@@ -23,7 +24,7 @@ function send(body: EventBody) {
 
 /**
  * Counts this visit to a public page and returns a tracker for taps on it.
- * A visit opened from an Imprint QR (`?s=q`) counts as a scan; the marker is
+ * A visit opened from an Identicuz QR (`?s=q`) counts as a scan; the marker is
  * then removed from the address bar, so a link copied from here counts as a
  * link. Clicks carry the source of the visit they belong to.
  */
@@ -67,5 +68,12 @@ export function usePageTracking(id: string) {
     [id],
   );
 
-  return { trackClick, trackAction };
+  /** The page was shared (counted only once it really was: a cancelled sheet isn't). */
+  const trackShare = useCallback(
+    (channel: ShareChannel) =>
+      send({ id, type: "action", source: source.current, action: "share", channel }),
+    [id],
+  );
+
+  return { trackClick, trackAction, trackShare };
 }

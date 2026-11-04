@@ -44,7 +44,7 @@ const SELECT_CLASS =
 /**
  * Social profiles: a platform and a username (or a pasted profile address).
  * Each is checked as you type, with the same rules the page uses; the page's
- * icon row links to an address Imprint builds from the platform.
+ * icon row links to an address Identicuz builds from the platform.
  */
 export function SocialFields({
   foldId,

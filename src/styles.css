@@ -2,7 +2,7 @@
 
 /*
  * Fonts are self-hosted (no request leaves for Google, so a visitor's IP is
- * never shared). Imprint's own: IBM Plex Sans for reading, Instrument Serif
+ * never shared). Identicuz's own: IBM Plex Sans for reading, Instrument Serif
  * for titles. The other display faces are page-theme font pairs
  * (src/lib/theme.ts); a browser only downloads a face a page actually uses.
  */
@@ -192,6 +192,32 @@
   }
 
   /* Room under the last field for the dock (StudioDock). */
+  /* A creator's page (PageBar): on phones, room under the fixed corner
+     buttons; from 640px, room above the dock along the bottom. */
+  @media (max-width: 639px) {
+    .page-shell.page-shell-corner-bar {
+      padding-top: calc(max(0.75rem, env(safe-area-inset-top)) + 3.75rem);
+    }
+  }
+
+  @media (min-width: 640px) {
+    .page-shell.page-shell-dock {
+      padding-bottom: calc(max(3rem, env(safe-area-inset-bottom)) + 6rem);
+    }
+  }
+
+  /* The page's dock takes the page's colors; with outline or plain cards
+     (no card color) it sits on the page's background instead. */
+  .page-theme[data-cards="outline"] .page-dock .studio-dock,
+  .page-theme[data-cards="plain"] .page-dock .studio-dock {
+    background-color: color-mix(in oklab, var(--color-background) 94%, transparent);
+  }
+
+  /* In the studio's preview the dock sticks to the bottom of the preview. */
+  .studio-dock-wrap.page-dock-preview {
+    position: sticky;
+  }
+
   .page-shell.studio-has-dock {
     padding-bottom: calc(max(3rem, env(safe-area-inset-bottom)) + 6rem);
   }
@@ -362,7 +388,7 @@
 }
 
 /*
- * Page themes, part two. Tailwind writes Imprint's ink color straight into
+ * Page themes, part two. Tailwind writes Identicuz's ink color straight into
  * shadow utilities instead of reading a variable, so inside a themed page the
  * card edge and hover lift come from the theme instead (dark themes would
  * otherwise lose their card edges). Unlayered on purpose: these must win over
@@ -458,6 +484,79 @@
   }
 }
 
+/* The bento grid: four columns of square cells, a quarter of the grid's
+   width each (gap-3 between them). Browsers without container units get a
+   fixed row height instead. */
+.page-bento-wrap {
+  container-type: inline-size;
+}
+
+.page-bento {
+  grid-auto-rows: 6rem;
+  grid-auto-rows: calc((100cqi - 3 * 0.75rem) / 4);
+}
+
+/* A chosen visible area (components/cropped-image.tsx, lib/crop.ts fitArea):
+   the area fits whole and centred, the frame shows the photo around it, and
+   where the photo runs out a blurred copy fills the edge. The frame is a size
+   container; the inline --w --h (the area's share of the photo), --cx --cy
+   (its centre) and --r (the photo's width over height) place the image. */
+.page-crop-frame {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  container-type: size;
+}
+
+.page-crop-frame .page-crop-fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+  filter: blur(16px);
+  transform: scale(1.15);
+  opacity: 0.85;
+}
+
+.page-crop-frame .page-crop {
+  --iw: min(100cqw / var(--w), 100cqh * var(--r) / var(--h));
+  --ih: calc(var(--iw) / var(--r));
+  position: absolute;
+  max-width: none;
+  width: var(--iw);
+  height: var(--ih);
+  left: clamp(
+    min(100cqw - var(--iw), (100cqw - var(--iw)) / 2),
+    50cqw - var(--cx) * var(--iw),
+    max(0px, (100cqw - var(--iw)) / 2)
+  );
+  top: clamp(
+    min(100cqh - var(--ih), (100cqh - var(--ih)) / 2),
+    50cqh - var(--cy) * var(--ih),
+    max(0px, (100cqh - var(--ih)) / 2)
+  );
+}
+
+/* Without container units (older browsers): cover the frame, centred on the area. */
+@supports not (height: 1cqh) {
+  .page-crop-frame .page-crop {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: calc(var(--cx) * 100%) calc(var(--cy) * 100%);
+  }
+}
+
+/* Plain cards keep their tile shape in the grid: no hairline under each one. */
+.page-theme[data-cards="plain"] .page-bento .page-card {
+  border-bottom: 0;
+  border-radius: var(--radius-lg);
+}
+
 /* iOS zooms the page in when a field under 16px is tapped, and stays zoomed.
    Studio fields read at 16px there (only on iOS; elsewhere they keep 14px).
    The emoji search sits in a sheet outside the studio, so it's named here. */
@@ -501,6 +600,13 @@
   .studio-dock-wrap > .studio-dock {
     grid-column: 1;
     justify-self: center;
+  }
+
+  /* A public page's dock (PageDock) centres on the page; there is no form column. */
+  .studio-dock-wrap.page-dock {
+    display: flex;
+    max-width: none;
+    margin-inline: 0;
   }
 }
 

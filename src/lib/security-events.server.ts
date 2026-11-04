@@ -6,40 +6,48 @@ import { emailKeys } from "@/lib/secrets.server";
 /** What the owner is told by email. Kinds missing here are only listed in My creations. */
 const ALERTS: Partial<Record<SecurityEventKind, { subject: string; body: string }>> = {
   passcode_replaced: {
-    subject: "Your Imprint passcode was replaced",
+    subject: "Your Identicuz passcode was replaced",
     body: "Your old passcode no longer works, and every other device was signed out.",
   },
   all_devices_locked: {
-    subject: "Your Imprint account was locked on every device",
+    subject: "Your Identicuz account was locked on every device",
     body: "Every device was signed out of My creations. Unlocking needs your passcode again.",
   },
   recovery_key_created: {
-    subject: "You have a new Imprint recovery key",
+    subject: "You have a new Identicuz recovery key",
     body: "A new recovery key was made for your account. Any older one no longer works.",
   },
   recovery_key_used: {
-    subject: "Your Imprint recovery key was used",
+    subject: "Your Identicuz recovery key was used",
     body:
       "Your recovery key was used to set a new passcode. Every device was signed out, " +
       "and changes to your email are paused for 72 hours.",
   },
   email_added: {
-    subject: "Imprint security alerts will come to this address",
-    body: "This address was confirmed for your Imprint account's security alerts and recovery.",
+    subject: "Identicuz security alerts will come to this address",
+    body: "This address was confirmed for your Identicuz account's security alerts and recovery.",
   },
   email_removed: {
-    subject: "This address was removed from your Imprint account",
+    subject: "This address was removed from your Identicuz account",
     body: "This address will no longer get security alerts or recovery links for your account.",
   },
   email_recovery_cancelled: {
-    subject: "An Imprint recovery was cancelled",
+    subject: "An Identicuz recovery was cancelled",
     body: "A recovery by email was cancelled. Your passcode keeps working.",
   },
   email_recovery_used: {
-    subject: "Your Imprint account was recovered by email",
+    subject: "Your Identicuz account was recovered by email",
     body:
       "A recovery by email set a new passcode. Every device was signed out, " +
       "and changes to your email are paused for 72 hours.",
+  },
+  company_name_granted: {
+    subject: "Your company name on Identicuz is yours",
+    body: "Your account now holds your company's verified name, and its pages show the Verified badge.",
+  },
+  company_name_revoked: {
+    subject: "Your company name on Identicuz was withdrawn",
+    body: "Your account no longer holds the company name, and the Verified badge is gone.",
   },
 };
 

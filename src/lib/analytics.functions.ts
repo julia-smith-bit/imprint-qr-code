@@ -1,10 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import {
+  SHARE_CHANNELS,
+  SHARE_LABEL,
+  SHARE_PREFIX,
   hasComparablePeriod,
   isRangeDays,
   predatesTracking,
   type ContactAction,
   type RangeDays,
+  type ShareChannel,
 } from "@/lib/analytics";
 import {
   contactTargets,
@@ -119,6 +123,8 @@ export type LinkStat = {
 };
 
 export type ActionStat = { action: ContactAction; count: number; people: number };
+/** How often the page was shared, by channel (every channel listed, zeros included). */
+export type ShareStat = { channel: ShareChannel; count: number; people: number };
 
 export type CreationStats = {
   id: string;
@@ -142,6 +148,7 @@ export type CreationStats = {
   series: DayPoint[];
   links: LinkStat[];
   actions: ActionStat[];
+  shares: ShareStat[];
   lastActivity: string | null;
 };
 
@@ -171,10 +178,12 @@ export const getCreationStats = createServerFn({ method: "GET" })
         count(distinct day::text || visitor) filter (where type = 'view') as uniques,
         count(*) filter (where type = 'view' and source = 'qr') as qr,
         count(*) filter (where type = 'view' and source = 'link') as link,
-        count(*) filter (where type <> 'view') as clicks,
-        count(distinct day::text || visitor) filter (where type <> 'view') as clickers
+        count(*) filter (where type = 'click' or (type = 'action' and target_label <> 'share')) as clicks,
+        count(distinct day::text || visitor) filter (
+          where type = 'click' or (type = 'action' and target_label <> 'share')
+        ) as clickers
       from (
-        select type, source, visitor, (created_at at time zone ${tz})::date as day
+        select type, source, target_label, visitor, (created_at at time zone ${tz})::date as day
         from page_events
         where creation_id = ${page.id} and created_at >= ${since}::timestamptz
       ) e
@@ -194,7 +203,7 @@ export const getCreationStats = createServerFn({ method: "GET" })
         (created_at at time zone ${tz})::date::text as day,
         count(*) filter (where type = 'view' and source = 'qr') as qr,
         count(*) filter (where type = 'view' and source = 'link') as link,
-        count(*) filter (where type <> 'view') as clicks
+        count(*) filter (where type = 'click' or (type = 'action' and target_label <> 'share')) as clicks
       from page_events
       where creation_id = ${page.id}
         and created_at >= ${since}::timestamptz
@@ -280,6 +289,17 @@ export const getCreationStats = createServerFn({ method: "GET" })
       });
     }
 
+    // Shares are actions labelled "share" with the channel in target_url.
+    const shares: ShareStat[] = SHARE_CHANNELS.map((channel) => {
+      const row = targets.find(
+        (t) =>
+          t.type === "action" &&
+          t.target_label === SHARE_LABEL &&
+          t.target_url === `${SHARE_PREFIX}${channel}`,
+      );
+      return { channel, count: row?.clicks ?? 0, people: row?.people ?? 0 };
+    });
+
     const last = await sql<{ at: string | Date | null }>`
       select max(created_at) as at from page_events where creation_id = ${page.id}
     `;
@@ -305,6 +325,7 @@ export const getCreationStats = createServerFn({ method: "GET" })
       series,
       links,
       actions,
+      shares,
       lastActivity: last[0]?.at ? new Date(last[0].at).toISOString() : null,
     };
   });
@@ -427,7 +448,9 @@ export const getLibraryStats = createServerFn({ method: "GET" })
         (e.created_at at time zone ${tz})::date::text as day,
         count(*) filter (where e.type = 'view') as views,
         count(*) filter (where e.type = 'view' and e.source = 'qr') as qr,
-        count(*) filter (where e.type <> 'view') as clicks
+        count(*) filter (
+          where e.type = 'click' or (e.type = 'action' and e.target_label <> 'share')
+        ) as clicks
       from page_events e
       join creations c on c.id = e.creation_id
       where c.library_id = ${current.libraryId}

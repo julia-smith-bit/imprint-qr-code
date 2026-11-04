@@ -33,6 +33,8 @@ const EVENT_LABELS: Record<SecurityEventKind, string> = {
   email_recovery_started: "Recovery by email started",
   email_recovery_cancelled: "Recovery by email cancelled",
   email_recovery_used: "Recovered by email",
+  company_name_granted: "Company name granted",
+  company_name_revoked: "Company name withdrawn",
 };
 
 type Action = "replace" | "recovery-key" | "add-email" | "verify-email" | "remove-email";
@@ -303,7 +305,7 @@ export function SecurityPanel({ username }: { username: string | null }) {
                 ? `${email.masked} gets security alerts, and can recover your account after a 72-hour wait.`
                 : email
                   ? `Waiting for the code sent to ${email.masked}.`
-                  : "Get alerts when your passcode changes, and a last way back in if you lose both your passcode and recovery key. Imprint stores it encrypted."
+                  : "Get alerts when your passcode changes, and a last way back in if you lose both your passcode and recovery key. Identicuz stores it encrypted."
             }
           >
             {email?.verified ? (

@@ -15,15 +15,16 @@ import {
   rgbToHex,
   type Hex,
 } from "./color.ts";
+import { sanitizeCrop, sanitizeRatio, type ImageCrop } from "./crop.ts";
 import { FREE_ENTITLEMENTS, type Entitlements } from "./entitlements.ts";
 import { isImageId } from "./images.ts";
 
 /**
  * Page themes: how a Link Hub or contact page looks. A creator picks a preset
  * and may change a few curated settings on top (four seed colors, a font
- * pair, corners, card style, background, header). Imprint derives every
+ * pair, corners, card style, background, header). Identicuz derives every
  * other token with the same relationships as its own look, and enforces
- * readability, so any combination is still an Imprint page.
+ * readability, so any combination is still an Identicuz page.
  *
  * A theme is stored as the preset id plus only the settings that differ from
  * it; improving a preset reaches every page that uses it. Everything here is
@@ -89,9 +90,6 @@ export type HeaderMedia = (typeof HEADER_MEDIA)[number];
 export type BannerFocus = number;
 export const BANNER_FOCUS_DEFAULT = 50;
 const LEGACY_FOCUS: Record<string, BannerFocus> = { top: 0, center: 50, bottom: 100 };
-/** The photo's width over its height, within what an upload can be. */
-const BANNER_RATIO_MIN = 0.2;
-const BANNER_RATIO_MAX = 8;
 
 /**
  * How the page photo shows: `banner`, full width at the top, fading into the
@@ -110,7 +108,10 @@ export type BannerTint = (typeof BANNER_TINTS)[number];
 /** The page photo. Settings left out are the defaults (banner, medium, soft, light, sharp). */
 export type BannerSettings = {
   imageId: string;
+  /** Without an area: which band stays in view (0 top, 100 bottom). */
   focus: BannerFocus;
+  /** The visible area (lib/crop.ts), shown whole; needs `ratio`. Wins over `focus`. */
+  crop?: ImageCrop;
   /** Width over height, measured when it was chosen (older banners don't have it). */
   ratio?: number;
   display?: BannerDisplay;
@@ -135,8 +136,22 @@ export type ThemeSettings = {
   align?: HeaderAlign;
   media?: HeaderMedia;
   banner?: BannerSettings;
+  /** The logo's visible area: its frame takes the area's shape. */
+  logoCrop?: CropSetting;
   hideBranding?: boolean;
 };
+
+/** A visible area with the image's ratio, which drawing it needs. */
+export type CropSetting = { ratio: number; crop: ImageCrop };
+
+/** Both parts, or nothing. */
+export function sanitizeCropSetting(value: unknown): CropSetting | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Record<string, unknown>;
+  const ratio = sanitizeRatio(raw.ratio);
+  const crop = sanitizeCrop(raw.crop);
+  return ratio && crop ? { ratio, crop } : undefined;
+}
 
 export const DEFAULT_THEME: ThemeSettings = { v: THEME_VERSION, preset: "paper" };
 
@@ -171,11 +186,11 @@ type Preset = {
   backdrop: Backdrop;
   align: HeaderAlign;
   media: HeaderMedia;
-  /** Hand-tuned tokens that win over derived ones (Paper: Imprint's own). */
+  /** Hand-tuned tokens that win over derived ones (Paper: Identicuz's own). */
   tokens?: ThemeColors;
 };
 
-/** Imprint's own look, exactly as `src/styles.css` defines it. */
+/** Identicuz's own look, exactly as `src/styles.css` defines it. */
 const PAPER_TOKENS: ThemeColors = {
   background: "#F3EFE8",
   foreground: "#1A1814",
@@ -221,7 +236,7 @@ export const PRESETS: Record<PresetId, Preset> = {
   paper: preset(
     "paper",
     "Paper",
-    "Imprint's warm paper and ink",
+    "Identicuz's warm paper and ink",
     { background: "#F3EFE8", ink: "#1A1814", surface: "#FAF8F4", accent: "#1A1814" },
     { tokens: PAPER_TOKENS },
   ),
@@ -509,6 +524,8 @@ export function sanitizeTheme(input: unknown): ThemeSettings {
 
   const banner = sanitizeBanner(raw.banner);
   if (banner) theme.banner = banner;
+  const logoCrop = sanitizeCropSetting(raw.logoCrop);
+  if (logoCrop) theme.logoCrop = logoCrop;
   if (raw.hideBranding === true) theme.hideBranding = true;
   return theme;
 }
@@ -519,14 +536,11 @@ export function sanitizeBanner(value: unknown): BannerSettings | undefined {
   const raw = value as Record<string, unknown>;
   if (!isImageId(raw.imageId)) return undefined;
   const banner: BannerSettings = { imageId: raw.imageId, focus: sanitizeFocus(raw.focus) };
-  if (
-    typeof raw.ratio === "number" &&
-    Number.isFinite(raw.ratio) &&
-    raw.ratio >= BANNER_RATIO_MIN &&
-    raw.ratio <= BANNER_RATIO_MAX
-  ) {
-    banner.ratio = Math.round(raw.ratio * 1000) / 1000;
-  }
+  const ratio = sanitizeRatio(raw.ratio);
+  if (ratio) banner.ratio = ratio;
+  // An area is drawn from the photo's ratio, so it needs one.
+  const crop = ratio ? sanitizeCrop(raw.crop) : undefined;
+  if (crop) banner.crop = crop;
   const display = oneOf(BANNER_DISPLAYS, raw.display);
   if (display && display !== "banner") banner.display = display;
   const height = oneOf(BANNER_HEIGHTS, raw.height);
@@ -669,7 +683,7 @@ function alpha(value: number): number {
 }
 
 /**
- * Print-style backgrounds, drawn by Imprint from the theme's own colors.
+ * Print-style backgrounds, drawn by Identicuz from the theme's own colors.
  * `strength` (0–1) scales how visible the pattern is; resolveTheme lowers it
  * when the full pattern would leave text short of its contrast.
  */
@@ -775,9 +789,11 @@ export type ResolvedTheme = {
   align: HeaderAlign;
   media: HeaderMedia;
   banner: BannerSettings | null;
+  /** The logo's visible area, if one was chosen. */
+  logoCrop: CropSetting | null;
   /** The page photo as drawn, with every default filled in (null without one). */
   photo: ResolvedPhoto | null;
-  /** Show "Powered by Imprint". */
+  /** Show "Powered by Identicuz". */
   branding: boolean;
   /** Seed colors moved to keep the page readable. */
   adjusted: (keyof Palette)[];
@@ -793,6 +809,8 @@ export type ResolvedPhoto = {
   imageId: string;
   display: BannerDisplay;
   focus: BannerFocus;
+  /** The visible area (none behind the whole page, where it can't be set). */
+  crop: ImageCrop | null;
   /** Width over height, when known. */
   ratio: number | null;
   height: BannerHeight;
@@ -948,6 +966,7 @@ export function resolveTheme(
       imageId: banner.imageId,
       display,
       focus: banner.focus,
+      crop: display === "page" ? null : (banner.crop ?? null),
       ratio: banner.ratio ?? null,
       height: banner.height ?? "medium",
       fade: banner.fade ?? "soft",
@@ -1029,6 +1048,7 @@ export function resolveTheme(
     align: settings.align ?? base.align,
     media: settings.media ?? base.media,
     banner: settings.banner ?? null,
+    logoCrop: settings.logoCrop ?? null,
     photo,
     branding: !settings.hideBranding,
     adjusted: derived.adjusted,

@@ -11,6 +11,7 @@ import {
   qrUrl,
   referrerHost,
   sanitizeEvent,
+  SHARE_CHANNELS,
   utcDay,
 } from "./analytics.ts";
 import { visitorHash } from "./visitor-hash.ts";
@@ -57,6 +58,7 @@ describe("sanitizeEvent", () => {
       targetId: null,
       linkIndex: null,
       action: null,
+      channel: null,
     });
   });
   it("treats any unknown source as a link", () => {
@@ -85,6 +87,30 @@ describe("sanitizeEvent", () => {
   it("needs a known contact action", () => {
     assert.equal(sanitizeEvent({ id: ID, type: "action", source: "qr", action: "save" }, "h")?.action, "save");
     assert.equal(sanitizeEvent({ id: ID, type: "action", source: "qr", action: "hack" }, "h"), null);
+  });
+  it("takes a share with a known channel, from any page", () => {
+    const share = sanitizeEvent(
+      { id: ID, type: "action", source: "link", action: "share", channel: "whatsapp" },
+      "h",
+    );
+    assert.deepEqual([share?.action, share?.channel], ["share", "whatsapp"]);
+    for (const channel of SHARE_CHANNELS) {
+      assert.equal(
+        sanitizeEvent({ id: ID, type: "action", source: "qr", action: "share", channel }, "h")?.channel,
+        channel,
+      );
+    }
+    assert.equal(
+      sanitizeEvent({ id: ID, type: "action", source: "qr", action: "share", channel: "fax" }, "h"),
+      null,
+    );
+    assert.equal(sanitizeEvent({ id: ID, type: "action", source: "qr", action: "share" }, "h"), null);
+    // A contact action carries no channel.
+    assert.equal(
+      sanitizeEvent({ id: ID, type: "action", source: "qr", action: "save", channel: "copy" }, "h")
+        ?.channel,
+      null,
+    );
   });
   it("rejects bad ids, types and bodies", () => {
     assert.equal(sanitizeEvent({ id: "short", type: "view" }, "h"), null);

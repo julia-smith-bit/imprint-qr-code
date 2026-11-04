@@ -1,9 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
+import { normalizeLinkUrl } from "@/lib/addresses";
+import type { ImageCrop } from "@/lib/crop";
 import {
   CREATION_ID_LENGTH,
   creationPath,
   isCreationId,
-  isPageLayout,
+  layoutFor,
   parseContactData,
   parseLinksData,
   randomId,
@@ -34,7 +36,7 @@ import {
   type BannerSettings,
   type ThemeSettings,
 } from "@/lib/theme";
-import { normalizeUsername } from "@/lib/username";
+import { normalizeUsername, usernameKey } from "@/lib/username";
 
 // ---------- shared server helpers (dynamic imports keep them out of the client)
 
@@ -99,15 +101,26 @@ async function insertImage(
   return id;
 }
 
+/** Something with an address and a cover found for it (a link, a contact's website). */
+type CoverTarget = {
+  url: string;
+  imageId: string | null;
+  previewFor: string | null;
+  imageSource?: LinkItem["imageSource"];
+  /** The visible area chosen on the previous cover: a new cover drops it. */
+  crop?: ImageCrop;
+  ratio?: number;
+};
+
 /** Fetch automatic covers for links whose URL changed, within a time budget. */
 async function resolveAutoCovers(
   sql: Sql,
   libraryId: string,
   creationId: string,
-  links: LinkItem[],
+  links: CoverTarget[],
 ): Promise<void> {
   const pending = links.filter(
-    (link) => link.imageSource === "auto" && link.previewFor !== link.url,
+    (link) => (link.imageSource ?? "auto") === "auto" && link.previewFor !== link.url,
   );
   if (pending.length === 0) return;
   const { fetchLinkPreview } = await import("@/lib/link-preview.server");
@@ -117,6 +130,8 @@ async function resolveAutoCovers(
       const image = await Promise.race([fetchLinkPreview(link.url, 4000), deadline]);
       link.previewFor = link.url;
       link.imageId = image ? await insertImage(sql, libraryId, creationId, image) : null;
+      delete link.crop;
+      delete link.ratio;
     }),
   );
 }
@@ -143,6 +158,10 @@ export type SaveCreationInput = {
   logoUpload?: string;
   /** New covers as data URLs, keyed by the index of the row in `links`. */
   coverUploads?: Record<string, string>;
+  /** Which of those were found by Find again (they stay automatic covers). */
+  coverFound?: string[];
+  /** Contact pages: covers found by Find again, by "website" or the link's id. */
+  contactCoverUploads?: Record<string, string>;
   /** How the page looks. Left out: the stored theme is kept as it is. */
   theme?: ThemeSettings;
   /** A new banner photo as a data URL (its stored id then goes in the theme). */
@@ -167,16 +186,49 @@ export type SaveCreationResult = {
   /** Contact pages: the stored photo. */
   photoImageId: string | null;
   links: LinkItem[];
+  /** Contact pages: the covers found for the website and links (bento). */
+  contactCovers: ContactCovers | null;
   /** The page's revision after this save (send it back as `baseRevision`). */
   revision: number;
 };
+
+/** A cover as a save settles it: the image, the address it is for, its area. */
+type SavedCover = {
+  imageId: string | null;
+  previewFor: string | null;
+  crop?: ImageCrop;
+  ratio?: number;
+};
+
+export type ContactCovers = {
+  website: SavedCover;
+  links: (SavedCover & { id: string })[];
+};
+
+function contactCovers(contact: ContactData): ContactCovers {
+  return {
+    website: {
+      imageId: contact.websiteImageId,
+      previewFor: contact.websitePreviewFor,
+      crop: contact.websiteCrop,
+      ratio: contact.websiteRatio,
+    },
+    links: contact.links.map(({ id, imageId, previewFor, crop, ratio }) => ({
+      id,
+      imageId,
+      previewFor,
+      crop,
+      ratio,
+    })),
+  };
+}
 
 export const saveCreation = createServerFn({ method: "POST" })
   .validator((input: SaveCreationInput) => input)
   .handler(async ({ data }): Promise<SaveCreationResult> => {
     await assertSameOrigin();
     const kind: CreationKind = data.kind === "contact" ? "contact" : "links";
-    const layout: PageLayout = isPageLayout(data.layout) ? data.layout : "simple";
+    const layout: PageLayout = layoutFor(kind, data.layout);
 
     if (!allowRequest(await requestKey("save"), Date.now(), HUB_SAVE_MAX).ok) {
       throw new Error("Too many saves. Wait a moment and try again.");
@@ -249,6 +301,16 @@ export const saveCreation = createServerFn({ method: "POST" })
       }
       coverUploads.set(index, image);
     }
+    const coverFound = new Set(Array.isArray(data.coverFound) ? data.coverFound.map(String) : []);
+    // A website and a few links at most; anything beyond is ignored.
+    const contactCoverUploads = new Map<string, { bytes: Uint8Array; mime: string }>();
+    if (kind === "contact") {
+      for (const [key, value] of Object.entries(data.contactCoverUploads ?? {}).slice(0, 16)) {
+        const image = decodeImageDataUrl(value);
+        if (!image) throw new Error("Use a PNG, JPG, or WebP cover image.");
+        contactCoverUploads.set(key, image);
+      }
+    }
     const bannerUpload =
       data.bannerUpload === undefined ? undefined : decodeImageDataUrl(data.bannerUpload);
     if (bannerUpload === null) throw new Error("Use a PNG, JPG, or WebP banner photo.");
@@ -299,15 +361,52 @@ export const saveCreation = createServerFn({ method: "POST" })
       photoImageId = photoUpload
         ? await insertImage(sql, libraryId, id, photoUpload)
         : keep(contact.photoImageId);
-      payload = { ...contact, photoImageId };
+      // Covers (bento): only images of this page are kept; new ones are
+      // fetched only when the bento layout shows them, so list saves stay fast.
+      const website: CoverTarget = {
+        url: contact.website,
+        imageId: keep(contact.websiteImageId),
+        previewFor: contact.websitePreviewFor,
+        crop: contact.websiteCrop,
+        ratio: contact.websiteRatio,
+      };
+      const contactLinks = contact.links.map((link) => ({ ...link, imageId: keep(link.imageId) }));
+      // Covers found by Find again: stored now, and kept as found for this address.
+      const targets: [string, CoverTarget][] = [
+        ...(contact.website ? [["website", website] as [string, CoverTarget]] : []),
+        ...contactLinks.map((link): [string, CoverTarget] => [link.id, link]),
+      ];
+      for (const [key, target] of targets) {
+        const image = contactCoverUploads.get(key);
+        if (!image) continue;
+        target.imageId = await insertImage(sql, libraryId, id, image);
+        target.previewFor = target.url;
+      }
+      if (layout === "bento") {
+        await resolveAutoCovers(sql, libraryId, id, [
+          ...(contact.website ? [website] : []),
+          ...contactLinks,
+        ]);
+      }
+      payload = {
+        ...contact,
+        photoImageId,
+        websiteImageId: website.imageId,
+        websitePreviewFor: website.previewFor,
+        websiteCrop: website.imageId ? website.crop : undefined,
+        websiteRatio: website.imageId ? website.ratio : undefined,
+        links: contactLinks,
+      };
     }
 
     if (kind === "links") {
       for (const [index, link] of links.entries()) {
         const upload = coverUploads.get(sources[index] ?? -1);
         if (upload) {
-          link.imageSource = "upload";
-          link.previewFor = null;
+          // Found by Find again: still an automatic cover, for this address.
+          const found = coverFound.has(String(sources[index]));
+          link.imageSource = found ? "auto" : "upload";
+          link.previewFor = found ? link.url : null;
           link.imageId = await insertImage(sql, libraryId, id, upload);
         } else if (link.imageId && !existing.has(link.imageId)) {
           link.imageId = null;
@@ -356,6 +455,12 @@ export const saveCreation = createServerFn({ method: "POST" })
       bannerImageId,
       photoImageId,
       ...links.map((link) => link.imageId),
+      ...(kind === "contact"
+        ? [
+            (payload as ContactData).websiteImageId,
+            ...(payload as ContactData).links.map((link) => link.imageId),
+          ]
+        : []),
     ].filter((value): value is string => Boolean(value));
     const themeJson = theme ? serializeTheme(theme) : null;
     // The revision is checked again here: another save may have landed while
@@ -398,7 +503,43 @@ export const saveCreation = createServerFn({ method: "POST" })
       bannerImageId,
       photoImageId,
       links,
+      contactCovers: kind === "contact" ? contactCovers(payload as ContactData) : null,
       revision: Number(revision),
+    };
+  });
+
+// ---------- covers on request
+
+export const COVER_FIND_LIMIT_MESSAGE =
+  "You can look for covers 5 times in 5 minutes. Try again in a few minutes.";
+
+export type FindCoverResult =
+  | { state: "found"; dataUrl: string }
+  | { state: "none" }
+  /** Not signed in: the cover is found when the page is saved. */
+  | { state: "signed-out" };
+
+/**
+ * Find again: the preview image of an address, right away, as a data URL
+ * the studio treats like an upload. Counted per account (DB_LIMITS.coverFind),
+ * found or not; covers found while saving don't count.
+ */
+export const findCover = createServerFn({ method: "POST" })
+  .validator((input: { url: string }) => input)
+  .handler(async ({ data }): Promise<FindCoverResult> => {
+    await assertSameOrigin();
+    const current = await session();
+    if (!current) return { state: "signed-out" };
+    const url = normalizeLinkUrl(String(data.url ?? "").trim());
+    if (!url) throw new Error("Check the web address first.");
+    const { enforceLimit } = await import("@/lib/guard.server");
+    await enforceLimit("cover-find", DB_LIMITS.coverFind, COVER_FIND_LIMIT_MESSAGE, current.libraryId);
+    const { fetchLinkPreview } = await import("@/lib/link-preview.server");
+    const image = await fetchLinkPreview(url, 6000);
+    if (!image) return { state: "none" };
+    return {
+      state: "found",
+      dataUrl: `data:${image.mime};base64,${Buffer.from(image.bytes).toString("base64")}`,
     };
   });
 
@@ -413,6 +554,8 @@ export type PublicCreation =
       data: LinksData;
       /** The theme in effect: the owner's choices within their plan. */
       theme: ThemeSettings;
+      /** The company the owner is verified as, for the badge (plans/protected-names.md). */
+      verifiedOrg?: string | null;
     }
   | {
       kind: "contact";
@@ -436,7 +579,7 @@ type CreationRow = {
 };
 
 function toPublic(row: CreationRow): PublicCreation | null {
-  const layout = isPageLayout(row.layout) ? row.layout : "simple";
+  const layout = layoutFor(row.kind, row.layout);
   const logoImageId = isImageId(row.logo_image_id) ? row.logo_image_id : null;
   // Re-validated on every read, then limited to what the owner's plan allows.
   const entitlements = entitlementsFor(row.library_id ?? null);
@@ -462,7 +605,12 @@ export const getPublicCreation = createServerFn({ method: "GET" })
     `;
     const row = rows[0];
     if (!row || row.kind !== data.kind) return null;
-    return toPublic(row);
+    const page = toPublic(row);
+    if (page?.kind === "links" && row.library_id) {
+      const { verifiedOrgName } = await import("@/lib/org-claims");
+      page.verifiedOrg = await verifiedOrgName(sql, row.library_id);
+    }
+    return page;
   });
 
 // ---------- library ("My creations")
@@ -544,7 +692,9 @@ export const unlockLibrary = createServerFn({ method: "POST" })
     const { findByPasscode } = await import("@/lib/account-security");
     const { passcodePepper } = await import("@/lib/secrets.server");
     const library = await findByPasscode(sql, normalized, passcodePepper());
-    if (!library || (username && library.username !== username)) throw new Error(mismatch);
+    if (!library || (username && usernameKey(library.username ?? "") !== usernameKey(username))) {
+      throw new Error(mismatch);
+    }
     // The passcode works, so an email recovery in flight wasn't the owner's.
     const { cancelEmailRecovery } = await import("@/lib/account-email");
     if (await cancelEmailRecovery(sql, library.id)) {

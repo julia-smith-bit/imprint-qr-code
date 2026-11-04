@@ -1,6 +1,6 @@
 /**
  * Passcodes unlock a creator's library ("My creations") without accounts.
- * Imprint generates them: 16 Crockford base32 characters = 80 random bits,
+ * Identicuz generates them: 16 Crockford base32 characters = 80 random bits,
  * shown as XXXX-XXXX-XXXX-XXXX. That entropy makes a fast hash a safe lookup
  * key: guessing one code is infeasible, so no slow hash is needed.
  *

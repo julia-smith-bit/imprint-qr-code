@@ -1,5 +1,10 @@
-import { useEffect, useId, useRef } from "react";
-import { GripVertical, Plus, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Crop, GripVertical, ImagePlus, Plus, RefreshCw, X } from "lucide-react";
+import { CropEditor } from "@/components/studio/crop-editor";
+import { useFindCover } from "@/components/studio/find-cover";
+import { normalizeLinkUrl } from "@/lib/addresses";
+import { coverArea } from "@/lib/crop";
+import { imageSrc } from "@/lib/images";
 import { DropLine, MoveAnnouncer, PositionPicker } from "@/components/studio/position-picker";
 import { useDragReorder, useMoveFeedback } from "@/components/studio/use-drag-reorder";
 import { moveItem, positionOptions, shortLabel } from "@/lib/reorder";
@@ -33,8 +38,10 @@ import {
   emptyEmailRow,
   emptyPhoneRow,
   imagePreview,
+  withLogoArea,
   type ContactDraft,
   type ContactLinkRow,
+  type FoundCover,
 } from "@/components/studio/drafts";
 import { LogoDrop } from "@/components/studio/image-drop";
 import { SocialFields } from "@/components/studio/social-fields";
@@ -108,14 +115,34 @@ export function ContactFields({
         hint="A portrait, shown in a circle"
         preview={imagePreview(draft.photo)}
         limits={PHOTO_UPLOAD}
-        onChange={(upload) => set("photo", upload ? { id: null, upload } : NO_IMAGE)}
+        onChange={(upload) =>
+          onChange((current) => ({
+            ...current,
+            photo: upload ? { id: null, upload } : NO_IMAGE,
+            // A new photo starts with the usual look.
+            photoArea: null,
+          }))
+        }
+        area={draft.photoArea}
+        onArea={(area) => set("photoArea", area)}
+        round
       />
       <LogoDrop
         label="Logo"
         hint="Your organization's mark"
         preview={imagePreview(draft.logo)}
         limits={LOGO_UPLOAD}
-        onChange={(upload) => set("logo", upload ? { id: null, upload } : NO_IMAGE)}
+        onChange={(upload) =>
+          onChange((current) => ({
+            ...current,
+            logo: upload ? { id: null, upload } : NO_IMAGE,
+            theme: withLogoArea(current.theme, null),
+          }))
+        }
+        area={draft.theme.logoCrop ?? null}
+        onArea={(area) =>
+          onChange((current) => ({ ...current, theme: withLogoArea(current.theme, area) }))
+        }
       />
       </div>
       </FoldSection>
@@ -189,6 +216,13 @@ export function ContactFields({
           spellCheck={false}
           autoCapitalize="off"
         />
+        {draft.layout === "bento" ? (
+          <ContactCoverField
+            url={draft.website}
+            cover={draft.websiteCover}
+            onCover={(cover) => set("websiteCover", cover)}
+          />
+        ) : null}
       </div>
       </div>
       </FoldSection>
@@ -309,6 +343,7 @@ export function ContactFields({
 
       <ExtraLinks
         rows={draft.links}
+        covers={draft.layout === "bento"}
         onChange={(update) =>
           onChange((current) => ({ ...current, links: update(current.links) }))
         }
@@ -428,9 +463,12 @@ function TypedRows({
 /** A few extra links ("Book a call"), shown as rows under the details. */
 function ExtraLinks({
   rows,
+  covers,
   onChange,
 }: {
   rows: ContactLinkRow[];
+  /** Bento: each link shows its cover, with Find again and Adjust. */
+  covers: boolean;
   onChange: (update: (rows: ContactLinkRow[]) => ContactLinkRow[]) => void;
 }) {
   const legendId = useId();
@@ -568,6 +606,13 @@ function ExtraLinks({
                             spellCheck={false}
                             autoCapitalize="off"
                           />
+                          {covers ? (
+                            <ContactCoverField
+                              url={row.url}
+                              cover={row.cover}
+                              onCover={(cover) => update(row.key, { cover })}
+                            />
+                          ) : null}
                         </div>
                       </div>
                     </FoldRegion>
@@ -597,3 +642,111 @@ function ExtraLinks({
   );
 }
 
+/**
+ * A contact page's cover (bento): found automatically for the website or an
+ * extra link. Find again looks it up now (5 times in 5 minutes); Adjust
+ * picks the part that always shows in full.
+ */
+function ContactCoverField({
+  url,
+  cover,
+  onCover,
+}: {
+  url: string;
+  cover: FoundCover | undefined;
+  onCover: (cover: FoundCover) => void;
+}) {
+  const editorId = useId();
+  const [adjusting, setAdjusting] = useState(false);
+  const finder = useFindCover();
+  const address = normalizeLinkUrl(url.trim());
+  if (!address) return null;
+  // A cover belongs to the address it was found for.
+  const current = cover?.previewFor === address ? cover : null;
+  const src = current?.upload ?? (current?.imageId ? imageSrc(current.imageId) : null);
+  const status = finder.finding
+    ? "Looking for a cover…"
+    : current?.upload
+      ? "Cover found · not saved yet"
+      : src
+        ? "Cover found automatically"
+        : current
+          ? "No cover found for this address."
+          : "A cover is found when you save";
+
+  async function findAgain() {
+    if (!address) return;
+    const result = await finder.find(address);
+    if (!result) return;
+    if (result.state === "found") {
+      onCover({ imageId: null, previewFor: address, upload: result.upload, crop: null, ratio: null });
+    } else if (result.state === "none") {
+      onCover({ imageId: null, previewFor: address });
+    } else {
+      onCover({ imageId: null, previewFor: null });
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2 pt-1">
+      <div className="flex items-center gap-3">
+        <span className="relative flex aspect-square w-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-well text-muted-foreground ring-1 ring-foreground/10">
+          {src ? (
+            <img src={src} alt="" className="absolute inset-0 size-full object-cover" />
+          ) : (
+            <ImagePlus className="size-4" aria-hidden />
+          )}
+        </span>
+        <div className="flex min-w-0 flex-col gap-1">
+          <p className="text-xs text-muted-foreground" aria-live="polite">
+            {status}
+          </p>
+          <div className="flex flex-wrap gap-x-3 gap-y-1">
+            <button
+              type="button"
+              disabled={finder.finding}
+              onClick={() => void findAgain()}
+              className="inline-flex min-h-8 items-center gap-1 text-sm text-muted-foreground hover:text-foreground disabled:opacity-60"
+            >
+              <RefreshCw
+                className={cn("size-3.5", finder.finding && "motion-safe:animate-spin")}
+                aria-hidden
+              />
+              Find again
+            </button>
+            {src ? (
+              <button
+                type="button"
+                aria-expanded={adjusting}
+                aria-controls={editorId}
+                onClick={() => setAdjusting((open) => !open)}
+                className="inline-flex min-h-8 items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+              >
+                <Crop className="size-3.5" aria-hidden />
+                {adjusting ? "Done adjusting" : "Adjust visible area"}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+      {src && current && adjusting ? (
+        <div id={editorId}>
+          <CropEditor
+            src={src}
+            ratio={current.ratio ?? null}
+            crop={current.crop ?? null}
+            defaultCrop={(ratio) => coverArea(1, ratio)}
+            frames={[{ aspect: 1 }]}
+            caption="The bright area always shows in full; the dashed line is a square tile."
+            onChange={(crop, ratio) => onCover({ ...current, crop, ratio })}
+          />
+        </div>
+      ) : null}
+      {finder.error ? (
+        <p className="text-sm text-destructive" role="alert">
+          {finder.error}
+        </p>
+      ) : null}
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 {
-  "name": "Imprint",
-  "short_name": "Imprint",
+  "name": "Identicuz",
+  "short_name": "Identicuz",
   "description": "QR codes and link pages, made as you type.",
   "start_url": "/",
   "display": "standalone",

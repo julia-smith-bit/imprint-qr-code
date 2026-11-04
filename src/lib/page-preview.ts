@@ -1,4 +1,5 @@
 import type { ContactView } from "./contact-page.ts";
+import type { ImageCrop } from "./crop.ts";
 import {
   ADDRESS_MAX,
   HEADER_MAX,
@@ -37,7 +38,18 @@ export type PreviewLink = {
   url: string;
   imageSrc: string | null;
   featured?: boolean;
+  /** The cover's visible area and ratio, when one was chosen. */
+  crop?: ImageCrop | null;
+  ratio?: number | null;
 };
+
+/** A visible area with the ratio it needs, as a page view carries it (both or neither). */
+function area(
+  crop: ImageCrop | null | undefined,
+  ratio: number | null | undefined,
+): { crop?: ImageCrop; ratio?: number } {
+  return crop && ratio ? { crop, ratio } : {};
+}
 
 export type PreviewItem =
   | ({ type: "link" } & PreviewLink)
@@ -134,9 +146,18 @@ export function linksPreview(input: {
       url: normalizeLinkUrl(rawUrl) ?? rawUrl,
       imageSrc: draft.imageSrc,
       featured: isFeatured,
+      ...(draft.imageSrc ? area(draft.crop, draft.ratio) : {}),
     };
     links.push(link);
-    all.push({ kind: "link", id, label, url: link.url, imageSrc: link.imageSrc, featured: isFeatured });
+    all.push({
+      kind: "link",
+      id,
+      label,
+      url: link.url,
+      imageSrc: link.imageSrc,
+      featured: isFeatured,
+      ...(draft.imageSrc ? area(draft.crop, draft.ratio) : {}),
+    });
   }
   // As on the page: a header with nothing under it isn't shown.
   const blocks = all.filter((block, index) => {
@@ -161,6 +182,24 @@ export function linksPreview(input: {
   };
 }
 
+/** A cover found for an address: shown only while the row still has that address. */
+export type PreviewCover = {
+  src: string;
+  for: string;
+  crop?: ImageCrop | null;
+  ratio?: number | null;
+};
+
+/** The cover and its area, while it still belongs to the row's address. */
+function coverFor(
+  cover: PreviewCover | null | undefined,
+  url: string,
+): { src: string | null; crop?: ImageCrop; ratio?: number } {
+  return cover && cover.for === url
+    ? { src: cover.src, ...area(cover.crop, cover.ratio) }
+    : { src: null };
+}
+
 export function contactPreview(input: {
   name: string;
   org: string;
@@ -174,10 +213,14 @@ export function contactPreview(input: {
   address?: string;
   phones?: readonly { label: string; value: string }[];
   emails?: readonly { label: string; value: string }[];
-  links?: readonly { id?: string; label: string; url: string }[];
+  links?: readonly { id?: string; label: string; url: string; cover?: PreviewCover | null }[];
   socials?: readonly PreviewSocial[];
   logoSrc: string | null;
   photoSrc?: string | null;
+  /** The portrait's visible area and ratio, when one was chosen. */
+  photoArea?: { crop: ImageCrop; ratio: number } | null;
+  layout?: PageLayout;
+  websiteCover?: PreviewCover | null;
 }): ContactPreview {
   const name = cleanLabel(input.name).slice(0, NAME_MAX);
   const rawWebsite = input.website.trim();
@@ -194,8 +237,18 @@ export function contactPreview(input: {
     const label = cleanLabel(row.label).slice(0, LABEL_MAX);
     const rawUrl = row.url.trim();
     if (!label || !rawUrl || links.length === LIMITS.maxContactLinks) continue;
-    links.push({ id: row.id ?? `link${index}`, label, url: normalizeLinkUrl(rawUrl) ?? rawUrl });
+    const url = normalizeLinkUrl(rawUrl) ?? rawUrl;
+    const cover = coverFor(row.cover, url);
+    links.push({
+      id: row.id ?? `link${index}`,
+      label,
+      url,
+      imageSrc: cover.src,
+      ...area(cover.crop, cover.ratio),
+    });
   }
+  const website = rawWebsite ? (normalizeLinkUrl(rawWebsite) ?? rawWebsite) : "";
+  const websiteCover = website ? coverFor(input.websiteCover, website) : { src: null };
   return {
     name,
     org: cleanLabel(input.org).slice(0, ORG_MAX),
@@ -207,11 +260,19 @@ export function contactPreview(input: {
     email: emails[0]?.value ?? "",
     phones,
     emails,
-    website: rawWebsite ? (normalizeLinkUrl(rawWebsite) ?? rawWebsite) : "",
+    website,
+    websiteImageSrc: websiteCover.src,
+    ...(websiteCover.crop
+      ? { websiteCrop: websiteCover.crop, websiteRatio: websiteCover.ratio }
+      : {}),
     links,
     socials: previewSocials(input.socials ?? []),
     logoSrc: input.logoSrc,
     photoSrc: input.photoSrc ?? null,
+    ...(input.photoSrc && input.photoArea
+      ? { photoCrop: input.photoArea.crop, photoRatio: input.photoArea.ratio }
+      : {}),
+    layout: input.layout === "bento" ? "bento" : "simple",
     empty: !name,
   };
 }
