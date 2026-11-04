@@ -4,6 +4,7 @@ import {
   QR_VALUE,
   type ContactAction,
   type EventBody,
+  type ShareChannel,
   type EventSource,
 } from "@/lib/analytics";
 
@@ -67,5 +68,12 @@ export function usePageTracking(id: string) {
     [id],
   );
 
-  return { trackClick, trackAction };
+  /** The page was shared (counted only once it really was: a cancelled sheet isn't). */
+  const trackShare = useCallback(
+    (channel: ShareChannel) =>
+      send({ id, type: "action", source: source.current, action: "share", channel }),
+    [id],
+  );
+
+  return { trackClick, trackAction, trackShare };
 }

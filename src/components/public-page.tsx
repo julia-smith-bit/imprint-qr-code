@@ -1,5 +1,4 @@
 import type { MouseEvent, ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
 import {
   ArrowUpRight,
   BadgeCheck,
@@ -14,11 +13,12 @@ import {
   UserRoundPlus,
 } from "lucide-react";
 import { CroppedImage, exactAreaStyle } from "@/components/cropped-image";
+import { PageBar } from "@/components/page-corner-bar";
 import { ThemeScope } from "@/components/page-theme";
 import { DEFAULT_RESOLVED, usePageTheme } from "@/components/page-theme-context";
 import { SocialIcon } from "@/components/social-icon";
 import { Button } from "@/components/ui/button";
-import type { ContactAction } from "@/lib/analytics";
+import type { ContactAction, ShareChannel } from "@/lib/analytics";
 import { packBento, type BentoKind, type BentoShape } from "@/lib/bento";
 import { cropAspect, type ImageCrop } from "@/lib/crop";
 import { contactRowLabel, type ContactView } from "@/lib/contact-page";
@@ -31,9 +31,12 @@ import { cn } from "@/lib/utils";
 /** Layout shared by every public page a QR code opens (/l/… and /c/…), in its theme. */
 export function PublicPageShell({
   theme = DEFAULT_RESOLVED,
+  share,
   children,
 }: {
   theme?: ResolvedTheme;
+  /** A creator's page: the Identicuz mark and Share in the top corners. */
+  share?: { title: string; onShare?: (channel: ShareChannel) => void };
   children: ReactNode;
 }) {
   // Framed photos stay in the heading; a banner or whole-page photo is drawn here.
@@ -41,7 +44,13 @@ export function PublicPageShell({
   return (
     <ThemeScope theme={theme} document className={cn("min-h-dvh", photo && "relative isolate")}>
       {photo ? <PagePhoto photo={photo} src={imageSrc(photo.imageId)} /> : null}
-      <main className="page-shell mx-auto flex w-full max-w-md flex-col">
+      {share ? <PageBar title={share.title} onShare={share.onShare} /> : null}
+      <main
+        className={cn(
+          "page-shell mx-auto flex w-full max-w-md flex-col",
+          share && cornerBarRoom(photo),
+        )}
+      >
         {photo ? <PhotoSpacer photo={photo} /> : null}
         {children}
         <PublicPageFooter />
@@ -117,11 +126,19 @@ export function PhotoSpacer({ photo }: { photo: ResolvedPhoto }) {
   );
 }
 
+/**
+ * Room for the page's bar: on phones above the content for the corner
+ * buttons (a banner already starts the content lower, so it needs none), on
+ * wider screens below it for the dock.
+ */
+export function cornerBarRoom(photo: ResolvedPhoto | null): string {
+  return cn("page-shell-dock", photo?.display !== "banner" && "page-shell-corner-bar");
+}
+
+/** The Identicuz mark sits in the page's bar now (PageBar). */
 export function PublicPageFooter() {
-  const { branding } = usePageTheme();
   return (
     <footer className="mt-auto flex flex-col items-center gap-3 pt-12">
-      {branding ? <PoweredBy /> : null}
       <p className="text-center text-xs text-muted-foreground">
         Visits are counted anonymously, without cookies.
       </p>
@@ -332,21 +349,6 @@ export function MissingPage({ what }: { what: string }) {
         The {what} was removed or the address is wrong.
       </p>
     </div>
-  );
-}
-
-export function PoweredBy({ className }: { className?: string }) {
-  return (
-    <Link
-      to="/"
-      className={cn(
-        "pressable inline-flex min-h-10 items-center gap-2 rounded-full bg-card px-4 text-xs font-medium text-muted-foreground shadow-border hover:text-foreground hover:shadow-border-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        className,
-      )}
-    >
-      <MiniMark />
-      Powered by <span className="text-foreground">Identicuz</span>
-    </Link>
   );
 }
 

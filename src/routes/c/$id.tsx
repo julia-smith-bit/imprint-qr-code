@@ -31,7 +31,7 @@ export const Route = createFileRoute("/c/$id")({
 function ContactPage() {
   const page = Route.useLoaderData();
   const { id } = Route.useParams();
-  const { trackAction, trackClick } = usePageTracking(id);
+  const { trackAction, trackClick, trackShare } = usePageTracking(id);
   const theme = useResolvedTheme(page?.theme);
 
   if (!page || page.kind !== "contact") {
@@ -43,7 +43,7 @@ function ContactPage() {
   }
 
   return (
-    <PublicPageShell theme={theme}>
+    <PublicPageShell theme={theme} share={{ title: page.data.name, onShare: trackShare }}>
       <div className="stagger-in flex flex-col gap-8 pt-4 sm:pt-8">
         <ContactPageBody
           view={contactView(page.data, page.logoImageId, page.layout)}

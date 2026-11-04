@@ -1,4 +1,12 @@
-import { Suspense, lazy, useEffect, useRef, useState, type ElementType } from "react";
+import {
+  Suspense,
+  lazy,
+  useEffect,
+  useRef,
+  useState,
+  type ElementType,
+  type ReactNode,
+} from "react";
 import { Link } from "@tanstack/react-router";
 import { format, formatDistanceToNow, parseISO } from "date-fns";
 import {
@@ -13,11 +21,14 @@ import {
   MapPin,
   Pencil,
   Phone,
+  QrCode,
+  Share,
   UserRound,
   UserRoundPlus,
   X,
 } from "lucide-react";
 import { MiniMark, imageSrc } from "@/components/public-page";
+import { SocialIcon } from "@/components/social-icon";
 import { Button } from "@/components/ui/button";
 import { BarList, type BarRow } from "@/components/stats/bar-list";
 import { HourHeatmap } from "@/components/stats/hour-heatmap";
@@ -25,7 +36,12 @@ import { KpiTiles, SplitBar } from "@/components/stats/kpi-tiles";
 import { Segmented } from "@/components/stats/segmented";
 import { ANALYTICS_CHAPTER } from "@/components/tours/chapters";
 import { useTourChapter } from "@/components/tours/use-tour-chapter";
-import { RANGE_DAYS, type ContactAction, type RangeDays } from "@/lib/analytics";
+import {
+  RANGE_DAYS,
+  type ContactAction,
+  type RangeDays,
+  type ShareChannel,
+} from "@/lib/analytics";
 import {
   getCreationInsights,
   getCreationStats,
@@ -57,6 +73,18 @@ const TAB_OPTIONS = [
   { value: "overview" as const, label: "Overview" },
   { value: "insights" as const, label: "Insights" },
 ];
+
+/** How the page was shared (the Share button on the page), with each way's icon. */
+const SHARE_CHANNEL_ROWS: Record<ShareChannel, { label: string; icon: ReactNode }> = {
+  native: { label: "Share sheet", icon: <Share className="size-4" aria-hidden /> },
+  copy: { label: "Copied link", icon: <Copy className="size-4" aria-hidden /> },
+  qr: { label: "QR code", icon: <QrCode className="size-4" aria-hidden /> },
+  email: { label: "Email", icon: <Mail className="size-4" aria-hidden /> },
+  whatsapp: { label: "WhatsApp", icon: <SocialIcon platform="whatsapp" className="size-4" /> },
+  x: { label: "X", icon: <SocialIcon platform="x" className="size-4" /> },
+  linkedin: { label: "LinkedIn", icon: <SocialIcon platform="linkedin" className="size-4" /> },
+  facebook: { label: "Facebook", icon: <SocialIcon platform="facebook" className="size-4" /> },
+};
 
 const ACTIONS: Record<ContactAction, { label: string; Icon: ElementType }> = {
   save: { label: "Save contact", Icon: UserRoundPlus },
@@ -419,6 +447,24 @@ function Overview({
           })}
         />
       ) : null}
+
+      <BarList
+        title="Shares"
+        unit="shares"
+        limit={8}
+        empty="Nobody has shared this page yet."
+        rows={stats.shares
+          .filter((row) => row.count > 0)
+          .sort((a, b) => b.count - a.count)
+          .map((row) => ({
+            key: row.channel,
+            name: SHARE_CHANNEL_ROWS[row.channel].label,
+            detail:
+              row.people > 0 ? `${row.people} ${row.people === 1 ? "person" : "people"}` : undefined,
+            icon: SHARE_CHANNEL_ROWS[row.channel].icon,
+            value: row.count,
+          }))}
+      />
 
       {stats.kind === "links" || stats.links.length > 0 ? (
         <BarList

@@ -14,6 +14,7 @@ import {
   PublicPageFooter,
 } from "@/components/public-page";
 import { ChoiceTiles, type ChoiceOption } from "@/components/studio/choice-tiles";
+import { PageCorners, PageDock } from "@/components/page-corner-bar";
 import {
   imagePreview,
   type ContactDraft,
@@ -23,6 +24,7 @@ import {
 import type { CreationKind } from "@/lib/creations";
 import { imageSrc } from "@/lib/images";
 import { contactPreview, linksPreview, type PreviewCover } from "@/lib/page-preview";
+import { cn } from "@/lib/utils";
 
 /**
  * The widths the preview renders at before scaling to fit: the public page's
@@ -156,6 +158,7 @@ export function PagePreviewCard({
   const backdrop = bannerSrc && photo && photo.display !== "framed" ? photo : null;
   let empty: boolean;
   let body: ReactNode;
+  let shareTitle: string;
   if (pageKind === "links") {
     const page = linksPreview({
       title: linksDraft.title,
@@ -184,6 +187,7 @@ export function PagePreviewCard({
       socialsAt: linksDraft.socialsAt,
     });
     const heading = page.title || "Links";
+    shareTitle = heading;
     empty = page.empty;
     body = (
       <>
@@ -231,6 +235,7 @@ export function PagePreviewCard({
       websiteCover: previewCover(contactDraft.websiteCover),
     });
     empty = contact.empty;
+    shareTitle = contact.name;
     body = <ContactPageBody view={contact} banner={banner} />;
   }
 
@@ -258,11 +263,20 @@ export function PagePreviewCard({
               }
             >
               {/* The public page's shell and body (routes/l, routes/c), minus the full-height viewport. */}
-              <div className="mx-auto flex w-full max-w-md flex-col px-4 pb-12 pt-8">
+              {/* Its Identicuz mark and Share: the top corners on a phone, the dock on a desktop. */}
+              {size === "phone" ? <PageCorners title={shareTitle} preview /> : null}
+              <div
+                className={cn(
+                  "mx-auto flex w-full max-w-md flex-col px-4",
+                  size === "phone" && backdrop?.display !== "banner" ? "pt-[4.5rem]" : "pt-8",
+                  size === "phone" ? "pb-12" : "pb-36",
+                )}
+              >
                 {backdrop ? <PhotoSpacer photo={backdrop} /> : null}
                 <div className="stagger-in flex flex-col gap-8 pt-4 sm:pt-8">{body}</div>
                 <PublicPageFooter />
               </div>
+              {size === "desktop" ? <PageDock title={shareTitle} preview /> : null}
             </ScaledPage>
           </ThemeScope>
         )}

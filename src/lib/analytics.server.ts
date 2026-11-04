@@ -1,7 +1,14 @@
 import { getSql } from "@/lib/db";
 import { readEnv } from "@/lib/env.server";
 import { assertSameSiteRequest } from "@/lib/auth/isolation.server";
-import { isBot, parseNetlifyGeo, parseUserAgent, sanitizeEvent } from "@/lib/analytics";
+import {
+  SHARE_LABEL,
+  SHARE_PREFIX,
+  isBot,
+  parseNetlifyGeo,
+  parseUserAgent,
+  sanitizeEvent,
+} from "@/lib/analytics";
 import { contactTargets, linksTargets, parseContactData, parseLinksData } from "@/lib/creations";
 import { allowRequest, allowRequestDb, clientKey } from "@/lib/rate-limit";
 import { visitorHash } from "@/lib/visitor-hash";
@@ -70,6 +77,10 @@ export async function recordEvent(request: Request, body: unknown): Promise<void
     if (!target) return;
     targetUrl = target.url;
     targetLabel = target.label;
+  } else if (event.action === SHARE_LABEL && event.channel) {
+    // Any page can be shared; the channel rides in target_url ("share:copy").
+    targetLabel = SHARE_LABEL;
+    targetUrl = `${SHARE_PREFIX}${event.channel}`;
   } else if (event.type === "action") {
     if (page.kind !== "contact") return;
     targetLabel = event.action;

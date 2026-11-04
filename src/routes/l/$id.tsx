@@ -41,7 +41,7 @@ export const Route = createFileRoute("/l/$id")({
 function LinksPage() {
   const page = Route.useLoaderData();
   const { id } = Route.useParams();
-  const { trackClick } = usePageTracking(id);
+  const { trackClick, trackShare } = usePageTracking(id);
   const theme = useResolvedTheme(page?.theme);
 
   if (!page || page.kind !== "links") {
@@ -54,7 +54,7 @@ function LinksPage() {
 
   const heading = page.title || "Links";
   return (
-    <PublicPageShell theme={theme}>
+    <PublicPageShell theme={theme} share={{ title: heading, onShare: trackShare }}>
       <div className="stagger-in flex flex-col gap-8 pt-4 sm:pt-8">
         <PageHeading
           title={heading}

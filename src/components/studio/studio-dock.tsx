@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type ComponentType,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
@@ -205,7 +206,67 @@ export function StudioDock({
   );
 }
 
-function DockItem({
+/** An icon a dock item shows: a lucide icon, or a mark like the Identicuz one. */
+export type DockIcon = ComponentType<{
+  className?: string;
+  strokeWidth?: number;
+  "aria-hidden"?: boolean;
+}>;
+
+/** A dock item's look, for a button or a link (the public page's dock). */
+export function dockItemClass(active: boolean, className?: string): string {
+  return cn(
+    "studio-dock-item focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card",
+    active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+    className,
+  );
+}
+
+/**
+ * A dock item's icon in its bubble, with its label: the icon nearest the
+ * pointer rises out of the fixed-height dock (the Aceternity springs).
+ */
+export function DockFace({
+  mouseX,
+  Icon,
+  label,
+  active = false,
+  badge = false,
+  spin = false,
+}: {
+  mouseX: MotionValue<number>;
+  Icon: DockIcon;
+  label: string;
+  active?: boolean;
+  /** A dot on the icon (unsaved edits). */
+  badge?: boolean;
+  spin?: boolean;
+}) {
+  const box = useRef<HTMLSpanElement>(null);
+  const distance = useTransform(mouseX, (x) => {
+    const rect = box.current?.getBoundingClientRect();
+    return rect && Number.isFinite(x) ? x - (rect.left + rect.width / 2) : Infinity;
+  });
+  const spring = { mass: 0.1, stiffness: 150, damping: 12 };
+  const boxSize = useSpring(useTransform(distance, [-140, 0, 140], [40, 56, 40]), spring);
+  const iconSize = useSpring(useTransform(distance, [-140, 0, 140], [22, 30, 22]), spring);
+  return (
+    <>
+      <m.span ref={box} style={{ width: boxSize, height: boxSize }} className="studio-dock-bubble">
+        <m.span
+          style={{ width: iconSize, height: iconSize }}
+          className={cn("flex [&_svg]:size-full", spin && "[&_svg]:animate-spin")}
+        >
+          <Icon aria-hidden strokeWidth={1.75} />
+        </m.span>
+        {badge ? <span aria-hidden className="studio-dock-badge" /> : null}
+      </m.span>
+      <span className={cn("whitespace-nowrap text-xs leading-none", active ? "font-semibold" : "font-medium")}>{label}</span>
+    </>
+  );
+}
+
+export function DockItem({
   mouseX,
   Icon,
   label,
@@ -217,44 +278,22 @@ function DockItem({
   ...props
 }: ComponentProps<"button"> & {
   mouseX: MotionValue<number>;
-  Icon: LucideIcon;
+  Icon: DockIcon;
   label: string;
   active: boolean;
   /** A dot on the icon (unsaved edits). */
   badge?: boolean;
   spin?: boolean;
 }) {
-  const box = useRef<HTMLSpanElement>(null);
-  const distance = useTransform(mouseX, (x) => {
-    const rect = box.current?.getBoundingClientRect();
-    return rect && Number.isFinite(x) ? x - (rect.left + rect.width / 2) : Infinity;
-  });
-  // The Aceternity springs: the nearest icon rises out of the fixed-height dock.
-  const spring = { mass: 0.1, stiffness: 150, damping: 12 };
-  const boxSize = useSpring(useTransform(distance, [-140, 0, 140], [40, 56, 40]), spring);
-  const iconSize = useSpring(useTransform(distance, [-140, 0, 140], [22, 30, 22]), spring);
   return (
     <button
       ref={ref}
       type="button"
       {...props}
       data-active={active ? "" : undefined}
-      className={cn(
-        "studio-dock-item focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card",
-        active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-        className,
-      )}
+      className={dockItemClass(active, className)}
     >
-      <m.span ref={box} style={{ width: boxSize, height: boxSize }} className="studio-dock-bubble">
-        <m.span
-          style={{ width: iconSize, height: iconSize }}
-          className={cn("flex [&_svg]:size-full", spin && "[&_svg]:animate-spin")}
-        >
-          <Icon aria-hidden strokeWidth={1.75} />
-        </m.span>
-        {badge ? <span aria-hidden className="studio-dock-badge" /> : null}
-      </m.span>
-      <span className={cn("whitespace-nowrap text-xs leading-none", active ? "font-semibold" : "font-medium")}>{label}</span>
+      <DockFace mouseX={mouseX} Icon={Icon} label={label} active={active} badge={badge} spin={spin} />
     </button>
   );
 }

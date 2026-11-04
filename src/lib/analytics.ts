@@ -46,6 +46,31 @@ export type EventSource = "qr" | "link";
 export const CONTACT_ACTIONS = ["call", "email", "website", "save", "map"] as const;
 export type ContactAction = (typeof CONTACT_ACTIONS)[number];
 
+/**
+ * How a visitor shared a page (the Share button, on every public page):
+ * the system share sheet, a copied link, its QR code, or an app.
+ */
+export const SHARE_CHANNELS = [
+  "native",
+  "copy",
+  "qr",
+  "email",
+  "whatsapp",
+  "x",
+  "linkedin",
+  "facebook",
+] as const;
+export type ShareChannel = (typeof SHARE_CHANNELS)[number];
+
+/** Shares are stored as actions labelled this way (no extra column). */
+export const SHARE_LABEL = "share";
+/** A share's channel goes in target_url, prefixed so it can't pass for an address. */
+export const SHARE_PREFIX = "share:";
+
+export function isShareChannel(value: unknown): value is ShareChannel {
+  return SHARE_CHANNELS.includes(value as ShareChannel);
+}
+
 export const RANGE_DAYS = [7, 30, 90] as const;
 export type RangeDays = (typeof RANGE_DAYS)[number];
 
@@ -71,8 +96,10 @@ export type EventBody = {
   target?: string;
   /** click: the link's position, for pages loaded before item ids existed. */
   index?: number;
-  /** action: what was tapped on a contact page. */
-  action?: ContactAction;
+  /** action: what was tapped on a contact page, or "share" (any page). */
+  action?: ContactAction | typeof SHARE_LABEL;
+  /** action "share": how it was shared. */
+  channel?: ShareChannel;
 };
 
 export type CleanEvent = {
@@ -86,7 +113,9 @@ export type CleanEvent = {
   /** click: the tapped item's id; resolved against the page on the server. */
   targetId: string | null;
   linkIndex: number | null;
-  action: ContactAction | null;
+  action: ContactAction | typeof SHARE_LABEL | null;
+  /** A share's channel (action "share" only). */
+  channel: ShareChannel | null;
 };
 
 /** Drops control characters (C0 and DEL). */
@@ -124,6 +153,7 @@ export function sanitizeEvent(body: unknown, ownHost: string): CleanEvent | null
     targetId: null,
     linkIndex: null,
     action: null,
+    channel: null,
   };
   if (type === "view") {
     event.referrerHost = referrerHost(raw.ref, ownHost);
@@ -141,6 +171,10 @@ export function sanitizeEvent(body: unknown, ownHost: string): CleanEvent | null
     event.targetId = isItemId(raw.target) ? raw.target : null;
     event.linkIndex = validIndex ? index : null;
     if (event.targetId === null && event.linkIndex === null) return null;
+  } else if (raw.action === SHARE_LABEL) {
+    if (!isShareChannel(raw.channel)) return null;
+    event.action = SHARE_LABEL;
+    event.channel = raw.channel;
   } else {
     if (!CONTACT_ACTIONS.includes(raw.action as ContactAction)) return null;
     event.action = raw.action as ContactAction;
