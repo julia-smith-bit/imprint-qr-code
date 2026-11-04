@@ -15,7 +15,9 @@ import {
   type SocialsPosition,
 } from "@/lib/creations";
 import type { SocialPlatform } from "@/lib/socials";
+import { sameCrop, type ImageCrop } from "@/lib/crop";
 import type {
+  ContactCovers,
   EditableCreation,
   SaveCreationInput,
   SaveCreationResult,
@@ -31,6 +33,7 @@ import {
   type BannerHeight,
   type BannerSettings,
   type BannerTint,
+  type CropSetting,
   type ThemeSettings,
 } from "@/lib/theme";
 
@@ -46,7 +49,10 @@ export function imagePreview(ref: ImageRef): string | null {
 /** The page photo and how it shows; its stored id travels in the theme on save. */
 export type BannerDraft = {
   image: ImageRef;
+  /** Without an area: which band stays in view (0 top, 100 bottom). */
   focus: BannerFocus;
+  /** The visible area, shown whole (lib/crop.ts); none until the creator picks one. */
+  crop: ImageCrop | null;
   /** The photo's width over its height, once known. */
   ratio: number | null;
   display: BannerDisplay;
@@ -60,6 +66,7 @@ export type BannerDraft = {
 export const NO_BANNER: BannerDraft = {
   image: NO_IMAGE,
   focus: BANNER_FOCUS_DEFAULT,
+  crop: null,
   ratio: null,
   display: "banner",
   height: "medium",
@@ -73,6 +80,7 @@ function bannerStyle(banner: BannerDraft): Omit<BannerSettings, "imageId"> {
   return {
     focus: banner.focus,
     ...(banner.ratio ? { ratio: banner.ratio } : {}),
+    ...(banner.ratio && banner.crop ? { crop: banner.crop } : {}),
     display: banner.display,
     height: banner.height,
     fade: banner.fade,
@@ -104,6 +112,11 @@ export type ItemRow = {
   previewFor: string | null;
   featured: boolean;
   text: string;
+  /** The cover's visible area and ratio, once the creator picks an area. */
+  crop: ImageCrop | null;
+  ratio: number | null;
+  /** The upload is a cover found by Find again (it stays "found automatically"). */
+  found?: boolean;
   /** A template's suggestion, shown as placeholders until the row is filled. */
   hint?: Hint;
 };
@@ -123,7 +136,25 @@ export type LinksDraft = StyleDraft & {
 
 export type PhoneRow = { key: string; label: PhoneLabel; value: string };
 export type EmailRow = { key: string; label: EmailLabel; value: string };
-export type ContactLinkRow = { key: string; label: string; url: string; hint?: Hint };
+/** A cover found for an address (bento contact pages), and the address it is for. */
+export type FoundCover = {
+  imageId: string | null;
+  previewFor: string | null;
+  /** A cover found by Find again, waiting for the next save. */
+  upload?: string | null;
+  /** Its visible area and ratio, once the creator picks an area. */
+  crop?: ImageCrop | null;
+  ratio?: number | null;
+};
+export const NO_COVER: FoundCover = { imageId: null, previewFor: null };
+
+export type ContactLinkRow = {
+  key: string;
+  label: string;
+  url: string;
+  cover?: FoundCover;
+  hint?: Hint;
+};
 
 export type ContactDraft = StyleDraft & {
   name: string;
@@ -139,6 +170,11 @@ export type ContactDraft = StyleDraft & {
   socials: SocialRow[];
   logo: ImageRef;
   photo: ImageRef;
+  /** List or bento. */
+  layout: PageLayout;
+  websiteCover: FoundCover;
+  /** The portrait's visible area, once the creator picks one. */
+  photoArea: CropSetting | null;
   /** A template's suggestions for fields left empty (placeholders only). */
   hints?: ContactTemplate["hints"];
 };
@@ -159,6 +195,8 @@ export function emptyLinkRow(key = randomId(ITEM_ID_LENGTH)): ItemRow {
     previewFor: null,
     featured: false,
     text: "",
+    crop: null,
+    ratio: null,
   };
 }
 
@@ -212,6 +250,9 @@ export function emptyContactDraft(): ContactDraft {
     socials: [],
     logo: NO_IMAGE,
     photo: NO_IMAGE,
+    layout: "simple",
+    websiteCover: NO_COVER,
+    photoArea: null,
     ...emptyStyle(),
   };
 }
@@ -304,17 +345,31 @@ function contactInput(draft: ContactDraft): ContactInput {
     pronouns: draft.pronouns,
     jobTitle: draft.jobTitle,
     website: draft.website,
+    websiteImageId: draft.websiteCover.imageId,
+    websitePreviewFor: draft.websiteCover.previewFor,
+    websiteCrop: draft.websiteCover.crop ?? undefined,
+    websiteRatio: draft.websiteCover.ratio ?? undefined,
     address: draft.address,
     note: draft.note,
     phones: draft.phones.map(({ label, value }) => ({ label, value })),
     emails: draft.emails.map(({ label, value }) => ({ label, value })),
-    links: draft.links.map((row) => ({ id: row.key, label: row.label, url: row.url })),
+    links: draft.links.map((row) => ({
+      id: row.key,
+      label: row.label,
+      url: row.url,
+      imageId: row.cover?.imageId ?? null,
+      previewFor: row.cover?.previewFor ?? null,
+      crop: row.cover?.crop ?? undefined,
+      ratio: row.cover?.ratio ?? undefined,
+    })),
     socials: draft.socials.map((row) => ({
       id: row.key,
       platform: row.platform,
       value: row.value,
     })),
     photoImageId: draft.photo.upload ? null : draft.photo.id,
+    photoCrop: draft.photoArea?.crop,
+    photoRatio: draft.photoArea?.ratio,
   };
 }
 
@@ -339,6 +394,7 @@ function linksInput(draft: LinksDraft) {
             imageSource: row.imageSource,
             previewFor: row.previewFor,
             featured: row.featured,
+            ...(row.crop && row.ratio ? { crop: row.crop, ratio: row.ratio } : {}),
           }
         : { type: row.type, id: row.key, text: row.text },
     ),
@@ -387,8 +443,11 @@ function styleFields({
 
 export function linksRequest(id: string | null, draft: LinksDraft): SaveCreationInput {
   const coverUploads: Record<string, string> = {};
+  const coverFound: string[] = [];
   draft.items.forEach((row, index) => {
-    if (row.type === "link" && row.image.upload) coverUploads[String(index)] = row.image.upload;
+    if (row.type !== "link" || !row.image.upload) return;
+    coverUploads[String(index)] = row.image.upload;
+    if (row.found) coverFound.push(String(index));
   });
   const input = linksInput(draft);
   return {
@@ -402,16 +461,29 @@ export function linksRequest(id: string | null, draft: LinksDraft): SaveCreation
     socialsAt: input.socialsAt,
     ...logoFields(draft.logo),
     coverUploads,
+    ...(coverFound.length > 0 ? { coverFound } : {}),
     ...styleFields(draft),
   };
+}
+
+/** Covers found by Find again on a contact page, by "website" or the link's id. */
+function contactCoverUploads(draft: ContactDraft): Pick<SaveCreationInput, "contactCoverUploads"> {
+  const uploads: Record<string, string> = {};
+  if (draft.websiteCover.upload) uploads.website = draft.websiteCover.upload;
+  for (const row of draft.links) {
+    if (row.cover?.upload) uploads[row.key] = row.cover.upload;
+  }
+  return Object.keys(uploads).length > 0 ? { contactCoverUploads: uploads } : {};
 }
 
 export function contactRequest(id: string | null, draft: ContactDraft): SaveCreationInput {
   return {
     id,
     kind: "contact",
+    layout: draft.layout,
     contact: contactInput(draft),
     ...(draft.photo.upload ? { photoUpload: draft.photo.upload } : {}),
+    ...contactCoverUploads(draft),
     ...logoFields(draft.logo),
     ...styleFields(draft),
   };
@@ -464,26 +536,39 @@ export function mergeLinksResult(
     if (row.type !== "link") return row;
     const saved = savedByKey.get(row.key);
     const before = sentByKey.get(row.key);
-    // Only settle rows whose address and image are unchanged since sending.
+    // Only settle rows whose address, image and area are unchanged since sending.
     if (
       !saved ||
       !before ||
       before.url !== row.url ||
       before.imageSource !== row.imageSource ||
-      !sameRef(before.image, row.image)
+      !sameRef(before.image, row.image) ||
+      !sameCrop(before.crop, row.crop)
     ) {
       return row;
     }
     const image = { id: saved.imageId, upload: null };
+    const crop = saved.crop ?? null;
+    const ratio = saved.ratio ?? (crop ? row.ratio : null);
     if (
       sameRef(row.image, image) &&
       row.imageSource === saved.imageSource &&
-      row.previewFor === saved.previewFor
+      row.previewFor === saved.previewFor &&
+      sameCrop(row.crop, crop) &&
+      !row.found
     ) {
       return row;
     }
     changed = true;
-    return { ...row, image, imageSource: saved.imageSource, previewFor: saved.previewFor };
+    return {
+      ...row,
+      image,
+      imageSource: saved.imageSource,
+      previewFor: saved.previewFor,
+      crop,
+      ratio: crop ? ratio : row.ratio,
+      found: false,
+    };
   });
   const logo = settleLogo(current.logo, sent.logo, result.logoImageId);
   const banner = settleBanner(current.banner, sent.banner, result.bannerImageId);
@@ -509,9 +594,66 @@ export function mergeContactResult(
   const logo = settleLogo(current.logo, sent.logo, result.logoImageId);
   const banner = settleBanner(current.banner, sent.banner, result.bannerImageId);
   const photo = settleLogo(current.photo, sent.photo, result.photoImageId);
-  return logo === current.logo && banner === current.banner && photo === current.photo
+  const covers = settleCovers(current, sent, result.contactCovers);
+  return logo === current.logo &&
+    banner === current.banner &&
+    photo === current.photo &&
+    covers === null
     ? current
-    : { ...current, logo, banner, photo };
+    : { ...current, logo, banner, photo, ...covers };
+}
+
+function sameCover(a: FoundCover | undefined, b: FoundCover): boolean {
+  return (
+    (a?.imageId ?? null) === b.imageId &&
+    (a?.previewFor ?? null) === b.previewFor &&
+    !a?.upload &&
+    sameCrop(a?.crop, b.crop)
+  );
+}
+
+/** One saved cover onto the draft, unless the creator changed it while saving. */
+function settleCover(
+  current: FoundCover | undefined,
+  sent: FoundCover | undefined,
+  saved: FoundCover,
+): FoundCover | undefined {
+  if ((current?.upload ?? null) !== (sent?.upload ?? null)) return current;
+  if (!sameCrop(current?.crop, sent?.crop)) return current;
+  const next: FoundCover = {
+    imageId: saved.imageId,
+    previewFor: saved.previewFor,
+    crop: saved.crop ?? null,
+    ratio: saved.ratio ?? current?.ratio ?? null,
+  };
+  return sameCover(current, next) ? current : next;
+}
+
+/**
+ * The covers the save found or kept, onto the rows they belong to. A cover
+ * names the address it was found for, so one that no longer matches a row's
+ * address is simply not shown (and is dropped on the next save).
+ */
+function settleCovers(
+  current: ContactDraft,
+  sent: ContactDraft,
+  covers: ContactCovers | null | undefined,
+): Pick<ContactDraft, "websiteCover" | "links"> | null {
+  if (!covers) return null;
+  const byId = new Map(covers.links.map((link) => [link.id, link]));
+  const sentById = new Map(sent.links.map((row) => [row.key, row]));
+  const websiteCover =
+    settleCover(current.websiteCover, sent.websiteCover, covers.website) ?? NO_COVER;
+  let changed = websiteCover !== current.websiteCover;
+  const links = current.links.map((row) => {
+    const saved = byId.get(row.key);
+    if (!saved) return row;
+    const cover = settleCover(row.cover, sentById.get(row.key)?.cover, saved);
+    if (cover === row.cover) return row;
+    changed = true;
+    return { ...row, cover };
+  });
+  return changed ? { websiteCover, links } : null;
 }
 
 function styleFromCreation(creation: EditableCreation): StyleDraft {
@@ -522,6 +664,7 @@ function styleFromCreation(creation: EditableCreation): StyleDraft {
       ? {
           image: { id: banner.imageId, upload: null },
           focus: banner.focus,
+          crop: banner.crop ?? null,
           ratio: banner.ratio ?? null,
           display: banner.display ?? "banner",
           height: banner.height ?? "medium",
@@ -550,6 +693,8 @@ export function draftsFromCreation(
             imageSource: item.imageSource,
             previewFor: item.previewFor,
             featured: item.featured,
+            crop: item.crop ?? null,
+            ratio: item.ratio ?? null,
           }
         : { ...emptyLinkRow(item.id), type: item.type, text: item.text },
     );
@@ -592,7 +737,17 @@ export function draftsFromCreation(
         contact.emails.length > 0
           ? contact.emails.map((email) => ({ ...emptyEmailRow(), ...email }))
           : [emptyEmailRow()],
-      links: contact.links.map((link) => ({ key: link.id, label: link.label, url: link.url })),
+      links: contact.links.map((link) => ({
+        key: link.id,
+        label: link.label,
+        url: link.url,
+        cover: {
+          imageId: link.imageId,
+          previewFor: link.previewFor,
+          crop: link.crop ?? null,
+          ratio: link.ratio ?? null,
+        },
+      })),
       socials: contact.socials.map((profile) => ({
         key: profile.id,
         platform: profile.platform,
@@ -600,10 +755,62 @@ export function draftsFromCreation(
       })),
       logo,
       photo: { id: contact.photoImageId, upload: null },
+      layout: creation.layout === "bento" ? "bento" : "simple",
+      websiteCover: {
+        imageId: contact.websiteImageId,
+        previewFor: contact.websitePreviewFor,
+        crop: contact.websiteCrop ?? null,
+        ratio: contact.websiteRatio ?? null,
+      },
+      photoArea:
+        contact.photoCrop && contact.photoRatio
+          ? { crop: contact.photoCrop, ratio: contact.photoRatio }
+          : null,
       ...style,
     },
   };
 }
 
+/**
+ * A draft kept on this device by an earlier version of the studio: settings
+ * added since then take their defaults, so an old backup still opens.
+ */
+export function upgradeLinksDraft(draft: LinksDraft): LinksDraft {
+  return {
+    ...draft,
+    banner: upgradeBanner(draft.banner),
+    items: draft.items.map((row) => ({ ...row, crop: row.crop ?? null, ratio: row.ratio ?? null })),
+  };
+}
+
+/** Settings a studio of a few versions ago kept (position across, zoom) are dropped. */
+function upgradeBanner(banner: BannerDraft): BannerDraft {
+  const {
+    focusX: _across,
+    zoom: _zoom,
+    ...rest
+  } = {
+    ...NO_BANNER,
+    ...banner,
+  } as BannerDraft & { focusX?: unknown; zoom?: unknown };
+  return { ...rest, crop: rest.crop ?? null };
+}
+
+export function upgradeContactDraft(draft: ContactDraft): ContactDraft {
+  return {
+    ...draft,
+    layout: draft.layout === "bento" ? "bento" : "simple",
+    websiteCover: draft.websiteCover ?? NO_COVER,
+    photoArea: draft.photoArea ?? null,
+    banner: upgradeBanner(draft.banner),
+  };
+}
+
 export type CreationKindOf<K> = K extends "links" ? LinksDraft : ContactDraft;
 export type { CreationKind };
+
+/** The theme with the logo's visible area set or cleared (sanitized like any theme change). */
+export function withLogoArea(theme: ThemeSettings, area: CropSetting | null): ThemeSettings {
+  const { logoCrop: _old, ...rest } = theme;
+  return sanitizeTheme(area ? { ...rest, logoCrop: area } : rest);
+}

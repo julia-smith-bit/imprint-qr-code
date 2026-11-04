@@ -1,3 +1,4 @@
+import type { ImageCrop } from "./crop.ts";
 import { visibleItems, type PageItem } from "./creations.ts";
 import { imageSrc } from "./images.ts";
 import { socialLabel, socialUrl, type SocialPlatform, type SocialProfile } from "./socials.ts";
@@ -14,6 +15,9 @@ export type PageLink = {
   url: string;
   imageSrc: string | null;
   featured?: boolean;
+  /** The cover's visible area and ratio, when one was chosen. */
+  crop?: ImageCrop;
+  ratio?: number;
 };
 
 /** One thing on a Link Hub, in order: a link, a section header, or a short text. */
@@ -36,6 +40,9 @@ export function pageBlocks(items: readonly PageItem[]): PageBlock[] {
           url: item.url,
           imageSrc: item.imageId ? imageSrc(item.imageId) : null,
           featured: item.featured,
+          ...(item.imageId && item.crop && item.ratio
+            ? { crop: item.crop, ratio: item.ratio }
+            : {}),
         }
       : { kind: item.type, id: item.id, text: item.text },
   );

@@ -40,6 +40,8 @@ export const DB_LIMITS = {
    * daily cap to 500).
    */
   save: { max: HUB_SAVE_MAX, windowMs: MINUTE_MS },
+  /** Find again: looking up a link's cover on request, per library. */
+  coverFind: { max: 5, windowMs: 5 * MINUTE_MS },
   saveDaily: { max: 1000, windowMs: DAY_MS },
 } as const;
 

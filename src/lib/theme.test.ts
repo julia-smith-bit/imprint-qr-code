@@ -312,6 +312,54 @@ describe("page photo", () => {
     assert.equal(focus(undefined), 50);
   });
 
+  it("keeps the photo's visible area only with its ratio", () => {
+    const crop = { x: 0.1, y: 0.2, w: 0.5, h: 0.4 };
+    assert.deepEqual(sanitizeBanner({ imageId: IMAGE, focus: 50, ratio: 1.5, crop }), {
+      imageId: IMAGE,
+      focus: 50,
+      ratio: 1.5,
+      crop,
+    });
+    // Without a ratio the area can't be drawn, so it is dropped.
+    assert.equal(sanitizeBanner({ imageId: IMAGE, focus: 50, crop })?.crop, undefined);
+    assert.equal(
+      sanitizeBanner({ imageId: IMAGE, focus: 50, ratio: 1.5, crop: { x: 0.8, y: 0, w: 0.5, h: 1 } })
+        ?.crop,
+      undefined,
+    );
+    // The settings of an earlier studio (position across, zoom) are ignored.
+    assert.deepEqual(sanitizeBanner({ imageId: IMAGE, focus: 50, focusX: 10, zoom: 2 }), {
+      imageId: IMAGE,
+      focus: 50,
+    });
+  });
+
+  it("draws the area in a banner or frame, never behind the whole page", () => {
+    const crop = { x: 0.1, y: 0.2, w: 0.5, h: 0.4 };
+    const at = (display: "banner" | "framed" | "page") =>
+      resolveTheme({
+        v: 1,
+        preset: "paper",
+        banner: { imageId: IMAGE, focus: 50, ratio: 1.5, crop, display },
+      }).photo?.crop;
+    assert.deepEqual(at("banner"), crop);
+    assert.deepEqual(at("framed"), crop);
+    assert.equal(at("page"), null);
+    assert.equal(
+      resolveTheme({ v: 1, preset: "paper", banner: { imageId: IMAGE, focus: 10 } }).photo?.crop,
+      null,
+    );
+  });
+
+  it("keeps the logo's visible area with the theme", () => {
+    const logoCrop = { ratio: 2, crop: { x: 0, y: 0, w: 0.5, h: 1 } };
+    const theme = sanitizeTheme({ v: 1, preset: "ink", logoCrop });
+    assert.deepEqual(theme.logoCrop, logoCrop);
+    assert.deepEqual(resolveTheme(theme).logoCrop, logoCrop);
+    assert.equal(sanitizeTheme({ v: 1, preset: "ink", logoCrop: { crop: logoCrop.crop } }).logoCrop, undefined);
+    assert.equal(resolveTheme({ v: 1, preset: "ink" }).logoCrop, null);
+  });
+
   it("keeps a sensible photo ratio only", () => {
     const ratio = (value: unknown) =>
       sanitizeBanner({ imageId: IMAGE, focus: 50, ratio: value })?.ratio;

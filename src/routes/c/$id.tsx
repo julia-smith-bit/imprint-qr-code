@@ -46,7 +46,7 @@ function ContactPage() {
     <PublicPageShell theme={theme}>
       <div className="stagger-in flex flex-col gap-8 pt-4 sm:pt-8">
         <ContactPageBody
-          view={contactView(page.data, page.logoImageId)}
+          view={contactView(page.data, page.logoImageId, page.layout)}
           banner={pageBanner(theme)}
           saveHref={`/api/vcard/${id}`}
           onAction={trackAction}

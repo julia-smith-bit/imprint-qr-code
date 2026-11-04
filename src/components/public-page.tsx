@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   BadgeCheck,
   Globe,
+  LayoutDashboard,
   LayoutGrid,
   Link2,
   Mail,
@@ -12,11 +13,14 @@ import {
   Rows3,
   UserRoundPlus,
 } from "lucide-react";
+import { CroppedImage, exactAreaStyle } from "@/components/cropped-image";
 import { ThemeScope } from "@/components/page-theme";
 import { DEFAULT_RESOLVED, usePageTheme } from "@/components/page-theme-context";
 import { SocialIcon } from "@/components/social-icon";
 import { Button } from "@/components/ui/button";
 import type { ContactAction } from "@/lib/analytics";
+import { packBento, type BentoKind, type BentoShape } from "@/lib/bento";
+import { cropAspect, type ImageCrop } from "@/lib/crop";
 import { contactRowLabel, type ContactView } from "@/lib/contact-page";
 import { linkHost, mapsUrl, type PageLayout } from "@/lib/creations";
 import { imageSrc } from "@/lib/images";
@@ -64,8 +68,8 @@ export function PagePhoto({
   /** Preview only: the height of the visible area, which the photo fills. */
   visibleHeight?: number;
 }) {
-  const position = { objectPosition: `center ${photo.focus}%` };
   if (photo.display === "page") {
+    const position = { objectPosition: `center ${photo.focus}%` };
     return (
       <div
         aria-hidden
@@ -80,7 +84,13 @@ export function PagePhoto({
   }
   return (
     <div aria-hidden className="page-photo-banner">
-      <img src={src} alt="" fetchPriority="high" style={position} />
+      <CroppedImage
+        src={src}
+        crop={photo.crop}
+        ratio={photo.ratio}
+        position={`center ${photo.focus}%`}
+        fetchPriority="high"
+      />
     </div>
   );
 }
@@ -133,26 +143,63 @@ export function LogoCard(props: { imageId: string } | { src: string }) {
   if (media === "circle") {
     return (
       <span className="flex size-24 items-center justify-center overflow-hidden rounded-full bg-card p-4 shadow-border sm:size-28">
-        <img src={src} alt="" className="block max-h-full max-w-full object-contain" />
+        <LogoImage src={src} fit="square" className="block max-h-full max-w-full object-contain" />
       </span>
     );
   }
   if (media === "plain") {
     return (
-      <img
+      <LogoImage
         src={src}
-        alt=""
         className="block h-auto max-h-24 w-auto max-w-[min(16rem,100%)] object-contain sm:max-h-28"
       />
     );
   }
   return (
     <span className="inline-flex max-w-full items-center justify-center rounded-2xl bg-card p-4 shadow-border">
-      <img
+      <LogoImage
         src={src}
-        alt=""
         className="block h-auto max-h-24 w-auto max-w-[min(16rem,100%)] object-contain sm:max-h-28"
       />
+    </span>
+  );
+}
+
+/**
+ * The logo, or the part of it the creator chose (the theme's logoCrop): the
+ * frame then takes the area's shape, at the size the logo had (6rem tall,
+ * 7rem on wider screens, never wider than 16rem). `square`: fitted inside a
+ * square box (the circle frame). `className`: the image without an area.
+ */
+function LogoImage({
+  src,
+  className,
+  fit = "height",
+}: {
+  src: string;
+  className: string;
+  fit?: "height" | "square";
+}) {
+  const { logoCrop } = usePageTheme();
+  if (!logoCrop) return <img src={src} alt="" className={className} />;
+  const aspect = cropAspect(logoCrop.crop, logoCrop.ratio);
+  return (
+    <span
+      className={cn(
+        "relative block shrink-0 overflow-hidden",
+        fit === "height" && "[--logo-h:6rem] sm:[--logo-h:7rem]",
+      )}
+      style={
+        fit === "square"
+          ? { aspectRatio: String(aspect), width: aspect >= 1 ? "100%" : `${aspect * 100}%` }
+          : {
+              aspectRatio: String(aspect),
+              width: `calc(var(--logo-h) * ${aspect})`,
+              maxWidth: "min(16rem, 100%)",
+            }
+      }
+    >
+      <img src={src} alt="" style={exactAreaStyle(logoCrop.crop)} />
     </span>
   );
 }
@@ -181,8 +228,14 @@ export function MonogramCard({ text }: { text: string }) {
   );
 }
 
-/** A photo across the top of the page. Text never sits on it. */
-export type PageBannerImage = { src: string; focus: BannerFocus };
+/** A photo above the title (framed). Text never sits on it. */
+export type PageBannerImage = {
+  src: string;
+  focus: BannerFocus;
+  /** The visible area and the photo's ratio, when one was chosen. */
+  crop?: ImageCrop | null;
+  ratio?: number | null;
+};
 
 export function PageHeading({
   title,
@@ -212,7 +265,11 @@ export function PageHeading({
         left ? "items-start text-left" : "items-center text-center",
       )}
     >
-      {banner ? (
+      {banner?.crop && banner.ratio ? (
+        <span className="relative block aspect-[3/1] w-full self-stretch overflow-hidden rounded-2xl bg-well">
+          <CroppedImage src={banner.src} crop={banner.crop} ratio={banner.ratio} />
+        </span>
+      ) : banner ? (
         <img
           src={banner.src}
           alt=""
@@ -310,6 +367,9 @@ export function MiniMark({ className }: { className?: string }) {
     </svg>
   );
 }
+
+/** A cover's hover zoom (on the image, or on its frame when it has a visible area). */
+const COVER_ZOOM = "transition-transform duration-slow ease-out group-hover:scale-[1.03]";
 
 /** A tappable card on a public page (`page-card`: the Plain card style restyles it). */
 export const cardLinkClass =
@@ -468,6 +528,7 @@ export function LinkListView({
             [
               { value: "simple", label: "List view", Icon: Rows3 },
               { value: "visual", label: "Cover view", Icon: LayoutGrid },
+              { value: "bento", label: "Bento view", Icon: LayoutDashboard },
             ] as const
           ).map(({ value, label, Icon }) => (
             <button
@@ -490,7 +551,9 @@ export function LinkListView({
         </div>
       </div>
 
-      {layout === "visual" ? (
+      {layout === "bento" ? (
+        <BentoLinks blocks={blocks} linkIndex={linkIndex} onOpen={onOpen} />
+      ) : layout === "visual" ? (
         <ul className="grid grid-cols-2 gap-3">
           {blocks.map((block) =>
             block.kind !== "link" ? (
@@ -578,11 +641,13 @@ function FeaturedLink({
             wide ? "aspect-[16/9]" : "aspect-[2/1]",
           )}
         >
-          <img
+          <CroppedImage
             src={link.imageSrc}
-            alt=""
+            crop={link.crop}
+            ratio={link.ratio}
             loading="lazy"
-            className="absolute inset-0 size-full object-cover transition-transform duration-slow ease-out group-hover:scale-[1.03]"
+            className="absolute inset-0 size-full object-cover"
+            zoomClassName={COVER_ZOOM}
           />
         </span>
       ) : null}
@@ -610,11 +675,13 @@ function CoverCard({ link, ...track }: { link: PageLink } & TrackProps) {
     >
       <span className="relative block aspect-[3/4] w-full overflow-hidden bg-well">
         {link.imageSrc ? (
-          <img
+          <CroppedImage
             src={link.imageSrc}
-            alt=""
+            crop={link.crop}
+            ratio={link.ratio}
             loading="lazy"
-            className="absolute inset-0 size-full object-cover transition-transform duration-slow ease-out group-hover:scale-[1.03]"
+            className="absolute inset-0 size-full object-cover"
+            zoomClassName={COVER_ZOOM}
           />
         ) : (
           <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-3 text-center">
@@ -638,19 +705,585 @@ function CoverCard({ link, ...track }: { link: PageLink } & TrackProps) {
   );
 }
 
-function ArrowBadge() {
+/** `onPicture`: on a photo, the badge takes the page's color so it always shows. */
+function ArrowBadge({ onPicture = false }: { onPicture?: boolean }) {
   return (
-    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-well text-foreground transition-transform duration-quick ease-out group-hover:-translate-y-0.5 group-hover:translate-x-0.5">
+    <span
+      className={cn(
+        "flex size-9 shrink-0 items-center justify-center rounded-full text-foreground transition-transform duration-quick ease-out group-hover:-translate-y-0.5 group-hover:translate-x-0.5",
+        onPicture ? "bg-background shadow-border" : "bg-well",
+      )}
+    >
       <ArrowUpRight className="size-4" aria-hidden />
     </span>
   );
 }
 
-/** A contact's portrait: always round, filling the circle. */
-export function ContactPhoto({ src }: { src: string }) {
+// ---------- bento
+
+/** A tile for the bento grid: what it asks for, and how it draws at the size it gets. */
+type BentoItem = {
+  key: string;
+  kind: BentoKind;
+  image: boolean;
+  render: (shape: BentoShape) => ReactNode;
+};
+
+/**
+ * Tiles of mixed sizes on four columns of square cells (lib/bento.ts places
+ * them). The wrapper is a size container: cells are a quarter of its width,
+ * with a fixed height where container units aren't supported.
+ */
+function BentoGrid({ items }: { items: readonly BentoItem[] }) {
+  const tiles = packBento(items);
   return (
-    <span className="flex size-28 overflow-hidden rounded-full bg-well shadow-border sm:size-32">
-      <img src={src} alt="" className="block size-full object-cover" />
+    <div className="page-bento-wrap">
+      <ul className="page-bento grid grid-cols-4 gap-3">
+        {items.map((item, index) => {
+          const tile = tiles[index]!;
+          return (
+            <li
+              key={item.key}
+              className="flex min-w-0"
+              style={{
+                gridColumn: `${tile.col} / span ${tile.w}`,
+                gridRow: `${tile.row} / span ${tile.h}`,
+              }}
+            >
+              {item.render(tile.shape)}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** A Link Hub's links as bento tiles; headers and texts sit between the grids. */
+function BentoLinks({
+  blocks,
+  linkIndex,
+  onOpen,
+}: {
+  blocks: readonly PageBlock[];
+  linkIndex: Map<string, number>;
+  onOpen?: OpenHandler;
+}) {
+  const parts: ReactNode[] = [];
+  let run: BentoItem[] = [];
+  const flush = () => {
+    if (run.length === 0) return;
+    parts.push(<BentoGrid key={`grid-${run[0]!.key}`} items={run} />);
+    run = [];
+  };
+  for (const block of blocks) {
+    if (block.kind !== "link") {
+      flush();
+      parts.push(<TextBlock key={block.id} block={block} />);
+      continue;
+    }
+    const track = trackOpen(onOpen, block.id, linkIndex.get(block.id));
+    run.push({
+      key: block.id,
+      kind: block.featured ? "hero" : "auto",
+      image: Boolean(block.imageSrc),
+      render: (shape) =>
+        shape === "hero" ? (
+          <BentoHero link={block} {...track} />
+        ) : (
+          <BentoTile
+            shape={shape}
+            href={block.url}
+            external
+            label={block.label}
+            detail={linkHost(block.url)}
+            picture={
+              block.imageSrc ? (
+                <TilePicture src={block.imageSrc} crop={block.crop} ratio={block.ratio} />
+              ) : (
+                <Monogram text={block.label} />
+              )
+            }
+            {...track}
+          />
+        ),
+    });
+  }
+  flush();
+  return <div className="flex flex-col gap-3">{parts}</div>;
+}
+
+/** A cover filling its frame, zooming a little on hover like the cover cards. */
+function TilePicture({
+  src,
+  crop,
+  ratio,
+}: {
+  src: string;
+  crop?: ImageCrop | null;
+  ratio?: number | null;
+}) {
+  return (
+    <CroppedImage
+      src={src}
+      crop={crop}
+      ratio={ratio}
+      loading="lazy"
+      className="absolute inset-0 size-full object-cover"
+      zoomClassName={COVER_ZOOM}
+    />
+  );
+}
+
+/** A link without a cover: its first letter, in the page's title font. */
+function Monogram({ text }: { text: string }) {
+  return (
+    <span
+      className="absolute inset-0 flex items-center justify-center font-display text-[clamp(1.75rem,40cqi,4rem)] leading-none text-foreground/80"
+      aria-hidden
+    >
+      {text.charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
+/** An icon standing in for a picture (call, email, a website without a cover). */
+function TileIcon({ children, large = false }: { children: ReactNode; large?: boolean }) {
+  return (
+    <span className="absolute inset-0 flex items-center justify-center" aria-hidden>
+      <span
+        className={cn(
+          "flex items-center justify-center rounded-full bg-background text-foreground shadow-border",
+          large ? "size-16 [&_svg]:size-7" : "size-10 [&_svg]:size-5",
+        )}
+      >
+        {children}
+      </span>
+    </span>
+  );
+}
+
+type TileTarget = {
+  href: string;
+  external?: boolean;
+  download?: boolean;
+  onClick?: () => void;
+  onAuxClick?: (event: MouseEvent) => void;
+};
+
+function targetProps({ href, external, download, onClick, onAuxClick }: TileTarget) {
+  return {
+    href,
+    ...(external ? { target: "_blank", rel: "noopener noreferrer" } : {}),
+    ...(download ? { download: true } : {}),
+    onClick,
+    onAuxClick,
+  };
+}
+
+/** The tile shapes that show their picture edge to edge. */
+function isBig(shape: BentoShape): boolean {
+  return shape === "large" || shape === "wide" || shape === "hero";
+}
+
+/**
+ * One bento tile on the page's card style. Square and wide tiles show the
+ * picture edge to edge with the label on a chip of the page's own color
+ * (readable over any photo, and on outline or plain cards too); short tiles
+ * put a square picture beside the label.
+ */
+function BentoTile({
+  shape,
+  label,
+  detail,
+  picture,
+  multiline = false,
+  wrapDetail = false,
+  ...target
+}: TileTarget & {
+  shape: BentoShape;
+  label: string;
+  detail: string;
+  picture: ReactNode;
+  /** Show every line of the detail (an address). */
+  multiline?: boolean;
+  /** Let a short tile's detail take a second line (a phone number, an email). */
+  wrapDetail?: boolean;
+}) {
+  if (isBig(shape)) {
+    return (
+      <a
+        {...targetProps(target)}
+        className={cn(cardLinkClass, "relative flex w-full flex-col justify-end overflow-hidden")}
+      >
+        <span className="absolute inset-0 overflow-hidden bg-well [container-type:inline-size]">
+          {picture}
+        </span>
+        {target.external ? (
+          <span className="absolute right-2.5 top-2.5">
+            <ArrowBadge onPicture />
+          </span>
+        ) : null}
+        <span className="relative m-2.5 flex min-w-0 max-w-[calc(100%-1.25rem)] flex-col self-start rounded-md bg-background px-3 py-2 text-foreground shadow-border">
+          <span className="line-clamp-2 break-words font-display text-lg leading-tight tracking-display">
+            {label}
+          </span>
+          <span
+            className={cn(
+              "text-xs text-muted-foreground",
+              multiline ? "whitespace-pre-line break-words" : "truncate",
+            )}
+          >
+            {detail}
+          </span>
+        </span>
+      </a>
+    );
+  }
+  return (
+    <a
+      {...targetProps(target)}
+      className={cn(cardLinkClass, "flex w-full items-stretch overflow-hidden")}
+    >
+      {/* Square where there's room; on a phone it narrows so the label keeps whole words. */}
+      <span className="relative aspect-square h-full max-w-[38%] shrink-0 overflow-hidden bg-well [container-type:inline-size]">
+        {picture}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 px-3">
+        <span className="line-clamp-2 hyphens-auto break-words text-sm font-medium leading-snug">
+          {label}
+        </span>
+        <span
+          className={cn(
+            "text-xs text-muted-foreground",
+            wrapDetail ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate",
+          )}
+        >
+          {detail}
+        </span>
+      </span>
+      {shape === "full" && target.external ? (
+        <span className="flex items-center pr-3">
+          <ArrowBadge />
+        </span>
+      ) : null}
+    </a>
+  );
+}
+
+/** The highlighted link across the grid, on the theme's accent like in the list. */
+function BentoHero({ link, ...track }: { link: PageLink } & TrackProps) {
+  return (
+    <a
+      href={link.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      {...track}
+      className="pressable group flex w-full flex-col overflow-hidden rounded-lg bg-primary text-primary-foreground shadow-border hover:shadow-border-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+    >
+      {link.imageSrc ? (
+        <span className="relative min-h-0 flex-1 overflow-hidden">
+          <TilePicture src={link.imageSrc} crop={link.crop} ratio={link.ratio} />
+        </span>
+      ) : (
+        <span className="flex min-h-0 flex-1 items-end px-5 pt-5">
+          <span className="line-clamp-2 break-words font-display text-3xl leading-tight tracking-display">
+            {link.label}
+          </span>
+        </span>
+      )}
+      <span className="flex items-center justify-between gap-4 px-5 py-3">
+        <span className="min-w-0">
+          {link.imageSrc ? (
+            <span className="block truncate text-lg font-medium leading-snug">{link.label}</span>
+          ) : null}
+          <span className="block truncate text-sm">{linkHost(link.url)}</span>
+        </span>
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-foreground text-primary transition-transform duration-quick ease-out group-hover:-translate-y-0.5 group-hover:translate-x-0.5">
+          <ArrowUpRight className="size-4" aria-hidden />
+        </span>
+      </span>
+    </a>
+  );
+}
+
+/**
+ * Streets drawn from the page's own colors behind an address: a picture of
+ * a map without asking a map service for one (nothing loads from elsewhere).
+ */
+function MapPattern() {
+  return (
+    <svg
+      aria-hidden
+      className="absolute inset-0 size-full text-foreground"
+      preserveAspectRatio="xMidYMid slice"
+      viewBox="0 0 400 200"
+    >
+      <rect width="400" height="200" fill="var(--color-well)" />
+      <g fill="none" stroke="currentColor" strokeLinecap="round">
+        <g strokeOpacity="0.1" strokeWidth="2">
+          <path d="M0 40h400M0 92h400M0 150h400M48 0v200M128 0v200M214 0v200M300 0v200M362 0v200" />
+          <path d="M0 120l140-120M180 200l220-150" />
+        </g>
+        <g strokeOpacity="0.22" strokeWidth="7">
+          <path d="M-10 172C80 150 120 70 210 64s150 40 200-10" />
+          <path d="M256 -10c-10 70 10 140 60 220" />
+        </g>
+      </g>
+      <g fill="currentColor" fillOpacity="0.06">
+        <rect x="60" y="50" width="56" height="32" rx="4" />
+        <rect x="226" y="100" width="62" height="40" rx="4" />
+        <rect x="312" y="12" width="40" height="20" rx="4" />
+      </g>
+    </svg>
+  );
+}
+
+/** The contact page's call, email, website, address and links as bento tiles. */
+function ContactBento({
+  contact,
+  saveHref,
+  onAction,
+  onOpen,
+}: {
+  contact: ContactView;
+  saveHref?: string;
+  onAction?: (action: ContactAction) => void;
+  onOpen?: OpenHandler;
+}) {
+  const manyPhones = contact.phones.length > 1;
+  const manyEmails = contact.emails.length > 1;
+  const act = (action: ContactAction) => ({
+    onClick: () => onAction?.(action),
+    onAuxClick: (event: MouseEvent) => {
+      if (event.button === 1) onAction?.(action);
+    },
+  });
+  const items: BentoItem[] = [
+    {
+      key: "save",
+      kind: "auto",
+      image: Boolean(contact.photoSrc),
+      render: (shape) => (
+        <SaveTile
+          shape={shape}
+          photoSrc={contact.photoSrc}
+          photoCrop={contact.photoCrop}
+          photoRatio={contact.photoRatio}
+          href={saveHref}
+          {...act("save")}
+        />
+      ),
+    },
+    ...contact.phones.map((phone, index): BentoItem => ({
+      key: `phone-${index}`,
+      kind: "auto",
+      image: false,
+      render: (shape) => (
+        <BentoTile
+          shape={shape}
+          href={`tel:${phone.value.replace(/[^\d+]/g, "")}`}
+          label={contactRowLabel("Call", phone.label, manyPhones)}
+          detail={phone.value}
+          wrapDetail
+          picture={
+            <TileIcon large={isBig(shape)}>
+              <Phone />
+            </TileIcon>
+          }
+          {...act("call")}
+        />
+      ),
+    })),
+    ...contact.emails.map((email, index): BentoItem => ({
+      key: `email-${index}`,
+      kind: "auto",
+      image: false,
+      render: (shape) => (
+        <BentoTile
+          shape={shape}
+          href={`mailto:${email.value}`}
+          label={contactRowLabel("Email", email.label, manyEmails)}
+          detail={email.value}
+          wrapDetail
+          picture={
+            <TileIcon large={isBig(shape)}>
+              <Mail />
+            </TileIcon>
+          }
+          {...act("email")}
+        />
+      ),
+    })),
+  ];
+  if (contact.website) {
+    const website = contact.website;
+    const cover = contact.websiteImageSrc;
+    items.push({
+      key: "website",
+      kind: "auto",
+      image: Boolean(cover),
+      render: (shape) => (
+        <BentoTile
+          shape={shape}
+          href={website}
+          external
+          label="Website"
+          detail={linkHost(website)}
+          picture={
+            cover ? (
+              <TilePicture src={cover} crop={contact.websiteCrop} ratio={contact.websiteRatio} />
+            ) : (
+              <TileIcon large={isBig(shape)}>
+                <Globe />
+              </TileIcon>
+            )
+          }
+          {...act("website")}
+        />
+      ),
+    });
+  }
+  if (contact.address) {
+    const address = contact.address;
+    items.push({
+      key: "address",
+      // Across the grid, two cells tall: room for three lines over the map.
+      kind: "hero",
+      image: true,
+      render: () => (
+        <BentoTile
+          shape="wide"
+          href={mapsUrl(address)}
+          external
+          multiline
+          label="Open in Maps"
+          detail={address}
+          picture={
+            <>
+              <MapPattern />
+              <span className="absolute inset-x-0 top-[38%] flex justify-center" aria-hidden>
+                <span className="flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-border">
+                  <MapPin className="size-5" />
+                </span>
+              </span>
+            </>
+          }
+          {...act("map")}
+        />
+      ),
+    });
+  }
+  for (const link of contact.links) {
+    items.push({
+      key: link.id,
+      kind: "auto",
+      image: Boolean(link.imageSrc),
+      render: (shape) => (
+        <BentoTile
+          shape={shape}
+          href={link.url}
+          external
+          label={link.label}
+          detail={linkHost(link.url)}
+          picture={
+            link.imageSrc ? (
+              <TilePicture src={link.imageSrc} crop={link.crop} ratio={link.ratio} />
+            ) : (
+              <Monogram text={link.label} />
+            )
+          }
+          {...trackOpen(onOpen, link.id)}
+        />
+      ),
+    });
+  }
+  return <BentoGrid items={items} />;
+}
+
+/**
+ * "Save contact" as a tile: the contact's photo with the label on a chip, or
+ * the page's accent with the icon when there is no photo.
+ */
+function SaveTile({
+  shape,
+  photoSrc,
+  photoCrop,
+  photoRatio,
+  href,
+  onClick,
+  onAuxClick,
+}: {
+  shape: BentoShape;
+  photoSrc: string | null;
+  photoCrop?: ImageCrop;
+  photoRatio?: number;
+  href?: string;
+  onClick: () => void;
+  onAuxClick: (event: MouseEvent) => void;
+}) {
+  if (photoSrc) {
+    return (
+      <BentoTile
+        shape={shape}
+        href={href ?? ""}
+        download
+        label="Save contact"
+        detail="Add to your contacts"
+        picture={<TilePicture src={photoSrc} crop={photoCrop} ratio={photoRatio} />}
+        onClick={onClick}
+        onAuxClick={onAuxClick}
+      />
+    );
+  }
+  const big = isBig(shape);
+  return (
+    <a
+      href={href}
+      download
+      onClick={onClick}
+      onAuxClick={onAuxClick}
+      className={cn(
+        "pressable group flex w-full overflow-hidden rounded-lg bg-primary text-primary-foreground shadow-border hover:shadow-border-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+        big ? "flex-col justify-between p-4" : "items-center gap-3 px-4",
+      )}
+    >
+      <span
+        className={cn(
+          "flex shrink-0 items-center justify-center rounded-full bg-primary-foreground text-primary",
+          big ? "size-12" : "size-9",
+        )}
+      >
+        <UserRoundPlus className={big ? "size-6" : "size-4"} aria-hidden />
+      </span>
+      <span className="min-w-0">
+        <span
+          className={cn(
+            "block break-words leading-tight",
+            big ? "font-display text-2xl tracking-display" : "text-sm font-medium",
+          )}
+        >
+          Save contact
+        </span>
+        {big ? <span className="block text-xs">Add to your contacts</span> : null}
+      </span>
+    </a>
+  );
+}
+
+/** A contact's portrait: always round, filling the circle (or showing the chosen area whole). */
+export function ContactPhoto({
+  src,
+  crop,
+  ratio,
+}: {
+  src: string;
+  crop?: ImageCrop | null;
+  ratio?: number | null;
+}) {
+  return (
+    <span className="relative flex size-28 overflow-hidden rounded-full bg-well shadow-border sm:size-32">
+      <CroppedImage src={src} crop={crop} ratio={ratio} className="block size-full object-cover" />
     </span>
   );
 }
@@ -676,7 +1309,7 @@ export function ContactPageBody({
 }) {
   const { align } = usePageTheme();
   const media = view.photoSrc ? (
-    <ContactPhoto src={view.photoSrc} />
+    <ContactPhoto src={view.photoSrc} crop={view.photoCrop} ratio={view.photoRatio} />
   ) : view.logoSrc ? (
     <LogoCard src={view.logoSrc} />
   ) : (
@@ -744,6 +1377,16 @@ export function ContactDetails({
   /** An extra link or a profile was opened (by its item id). */
   onOpen?: OpenHandler;
 }) {
+  if (contact.layout === "bento") {
+    return (
+      <>
+        <ContactBento contact={contact} saveHref={saveHref} onAction={onAction} onOpen={onOpen} />
+        {contact.socials.length > 0 ? (
+          <SocialRow socials={contact.socials} onOpen={onOpen} />
+        ) : null}
+      </>
+    );
+  }
   const manyPhones = contact.phones.length > 1;
   const manyEmails = contact.emails.length > 1;
   return (

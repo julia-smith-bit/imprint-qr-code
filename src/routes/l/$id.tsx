@@ -12,7 +12,7 @@ import {
 import { pageBanner, useResolvedTheme } from "@/components/page-theme-context";
 import { usePageTracking } from "@/components/use-page-tracking";
 import { getPublicCreation } from "@/lib/creations.functions";
-import type { LinksData, PageLayout } from "@/lib/creations";
+import { isPageLayout, type LinksData, type PageLayout } from "@/lib/creations";
 import { pageBlocks, pageSocials } from "@/lib/link-hub";
 import { resolveTheme } from "@/lib/theme";
 
@@ -95,7 +95,7 @@ function LinkHub({
   useEffect(() => {
     try {
       const saved = localStorage.getItem(VIEW_KEY + pageId);
-      if (saved === "simple" || saved === "visual") setLayout(saved);
+      if (isPageLayout(saved)) setLayout(saved);
     } catch {
       // storage blocked: keep the creator's default
     }

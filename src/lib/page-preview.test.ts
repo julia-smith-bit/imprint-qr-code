@@ -180,8 +180,52 @@ describe("contactPreview", () => {
     for (const key of ["pronouns", "jobTitle", "note", "address", "phones", "emails"] as const) {
       assert.deepEqual(preview[key], published.data[key], key);
     }
-    assert.deepEqual(preview.links, published.data.links);
+    assert.deepEqual(
+      preview.links.map(({ id, label, url }) => ({ id, label, url })),
+      published.data.links.map(({ id, label, url }) => ({ id, label, url })),
+    );
     assert.equal(preview.socials[0]?.url, "https://www.instagram.com/ada/");
+  });
+
+  it("carries the bento layout and shows covers only for the address they were found for", () => {
+    const cover = { src: "/i/cover", for: "https://example.com/book" };
+    const preview = contactPreview({
+      ...EMPTY,
+      name: "Ada",
+      website: "example.com",
+      websiteCover: { src: "/i/site", for: "https://example.com/" },
+      links: [
+        { id: "lnk00001", label: "Book", url: "example.com/book", cover },
+        { id: "lnk00002", label: "Other", url: "example.com/other", cover },
+      ],
+      layout: "bento",
+    });
+    assert.equal(preview.layout, "bento");
+    assert.equal(preview.websiteImageSrc, "/i/site");
+    assert.deepEqual(
+      preview.links.map((link) => link.imageSrc),
+      ["/i/cover", null],
+    );
+    // A cover's area travels with it while the address is the same.
+    const withArea = contactPreview({
+      ...EMPTY,
+      name: "Ada",
+      links: [
+        {
+          id: "lnk00001",
+          label: "Book",
+          url: "example.com/book",
+          cover: { ...cover, crop: { x: 0, y: 0, w: 0.5, h: 1 }, ratio: 2 },
+        },
+      ],
+      photoSrc: "/i/me",
+      photoArea: { crop: { x: 0, y: 0, w: 1, h: 0.5 }, ratio: 1 },
+    });
+    assert.deepEqual(withArea.links[0]?.crop, { x: 0, y: 0, w: 0.5, h: 1 });
+    assert.equal(withArea.links[0]?.ratio, 2);
+    assert.equal(withArea.photoRatio, 1);
+    // Cover cards aren't a contact layout: anything else is the list.
+    assert.equal(contactPreview({ ...EMPTY, name: "Ada", layout: "visual" }).layout, "simple");
   });
 
   it("shows a website that isn't valid yet as typed", () => {

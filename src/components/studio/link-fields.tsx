@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -6,6 +6,7 @@ import {
   Heading,
   ImagePlus,
   Plus,
+  Crop,
   RefreshCw,
   Star,
   Type,
@@ -34,10 +35,15 @@ import {
   emptyLinkRow,
   emptyTextRow,
   imagePreview,
+  withLogoArea,
   type ItemRow,
   type LinksDraft,
 } from "@/components/studio/drafts";
 import { ImageInput, LogoDrop, useImagePicker } from "@/components/studio/image-drop";
+import { CropEditor } from "@/components/studio/crop-editor";
+import { useFindCover } from "@/components/studio/find-cover";
+import { coverFrameAspect, type CoverSlot } from "@/lib/bento";
+import { coverArea } from "@/lib/crop";
 import { DropLine, MoveAnnouncer, PositionPicker } from "@/components/studio/position-picker";
 import { useDragReorder, useMoveFeedback } from "@/components/studio/use-drag-reorder";
 import { moveItem, positionOptions, shortLabel } from "@/lib/reorder";
@@ -86,6 +92,17 @@ export function LinkFields({
   const texts = draft.items.filter((row) => row.type === "text").length;
   const linkNumbers = new Map(
     draft.items.filter((row) => row.type === "link").map((row, index) => [row.key, index + 1]),
+  );
+  // Where each cover shows in the chosen layout, for its visible-area editor.
+  const coverSlots: CoverSlot[] = draft.items.map((row) =>
+    row.type === "link"
+      ? {
+          key: row.key,
+          kind: "link",
+          featured: row.featured,
+          image: Boolean(imagePreview(row.image)),
+        }
+      : { key: row.key, kind: "text" },
   );
 
   function updateRow(key: string, patch: Partial<ItemRow>) {
@@ -159,7 +176,13 @@ export function LinkFields({
             onChange((current) => ({
               ...current,
               logo: upload ? { id: null, upload } : NO_IMAGE,
+              // A new logo starts whole.
+              theme: withLogoArea(current.theme, null),
             }))
+          }
+          area={draft.theme.logoCrop ?? null}
+          onArea={(area) =>
+            onChange((current) => ({ ...current, theme: withLogoArea(current.theme, area) }))
           }
         />
 
@@ -345,6 +368,7 @@ export function LinkFields({
                             <CoverPicker
                               row={row}
                               saving={status === "saving"}
+                              frame={coverFrameAspect(draft.layout, coverSlots, row.key)}
                               onChange={(patch) => updateRow(row.key, patch)}
                             />
                           </>
@@ -467,6 +491,9 @@ function RowButton({
 }
 
 function coverStatus(row: ItemRow, saving: boolean): string {
+  if (row.image.upload && row.found) {
+    return saving ? "Cover found · saving" : "Cover found · not saved yet";
+  }
   if (row.image.upload) return saving ? "Your cover · saving" : "Your cover · not saved yet";
   if (row.imageSource === "upload" && row.image.id) return "Your cover";
   if (row.imageSource === "none") return "No cover";
@@ -480,16 +507,52 @@ function coverStatus(row: ItemRow, saving: boolean): string {
 function CoverPicker({
   row,
   saving,
+  frame,
   onChange,
 }: {
   row: ItemRow;
   saving: boolean;
+  /** The shape of the frame this cover shows in (null: the layout shows no cover). */
+  frame: number | null;
   onChange: (patch: Partial<ItemRow>) => void;
 }) {
   const preview = imagePreview(row.image);
+  const editorId = useId();
+  const [adjusting, setAdjusting] = useState(false);
   const { error, pick } = useImagePicker(COVER_UPLOAD, (upload) =>
-    onChange({ image: { id: null, upload }, imageSource: "upload", previewFor: null }),
+    onChange({
+      image: { id: null, upload },
+      imageSource: "upload",
+      previewFor: null,
+      crop: null,
+      ratio: null,
+      found: false,
+    }),
   );
+  const finder = useFindCover();
+  const address = normalizeLinkUrl(row.url.trim());
+
+  // Find again: looks the cover up now (5 times in 5 minutes).
+  async function findAgain() {
+    if (!address) return;
+    const result = await finder.find(address);
+    if (!result) return;
+    if (result.state === "found") {
+      onChange({
+        image: { id: null, upload: result.upload },
+        imageSource: "auto",
+        previewFor: address,
+        crop: null,
+        ratio: null,
+        found: true,
+      });
+    } else if (result.state === "none") {
+      onChange({ image: NO_IMAGE, imageSource: "auto", previewFor: address, crop: null, ratio: null, found: false });
+    } else {
+      // Not signed in yet: found when the page is saved, as before.
+      onChange({ image: NO_IMAGE, imageSource: "auto", previewFor: null, crop: null, ratio: null, found: false });
+    }
+  }
 
   return (
     <div className="flex flex-col gap-2">
@@ -515,7 +578,7 @@ function CoverPicker({
         </ImageInput>
         <div className="flex min-w-0 flex-col gap-1">
           <p className="text-xs text-muted-foreground" aria-live="polite">
-            {coverStatus(row, saving)}
+            {finder.finding ? "Looking for a cover…" : coverStatus(row, saving)}
           </p>
           <div className="flex flex-wrap gap-x-3 gap-y-1">
             <ImageInput onFile={(file) => void pick(file)} label="Upload cover">
@@ -525,20 +588,45 @@ function CoverPicker({
                 </span>
               )}
             </ImageInput>
-            {row.imageSource !== "auto" ? (
+            {address ? (
               <button
                 type="button"
-                onClick={() => onChange({ image: NO_IMAGE, imageSource: "auto", previewFor: null })}
-                className="inline-flex min-h-8 items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+                disabled={finder.finding}
+                onClick={() => void findAgain()}
+                className="inline-flex min-h-8 items-center gap-1 text-sm text-muted-foreground hover:text-foreground disabled:opacity-60"
               >
-                <RefreshCw className="size-3.5" aria-hidden />
-                Find automatically
+                <RefreshCw
+                  className={cn("size-3.5", finder.finding && "motion-safe:animate-spin")}
+                  aria-hidden
+                />
+                {row.imageSource === "auto" ? "Find again" : "Find automatically"}
               </button>
             ) : null}
             {preview ? (
               <button
                 type="button"
-                onClick={() => onChange({ image: NO_IMAGE, imageSource: "none", previewFor: null })}
+                aria-expanded={adjusting}
+                aria-controls={editorId}
+                onClick={() => setAdjusting((open) => !open)}
+                className="inline-flex min-h-8 items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+              >
+                <Crop className="size-3.5" aria-hidden />
+                {adjusting ? "Done adjusting" : "Adjust visible area"}
+              </button>
+            ) : null}
+            {preview ? (
+              <button
+                type="button"
+                onClick={() =>
+                  onChange({
+                    image: NO_IMAGE,
+                    imageSource: "none",
+                    previewFor: null,
+                    crop: null,
+                    ratio: null,
+                    found: false,
+                  })
+                }
                 className="inline-flex min-h-8 items-center text-sm text-muted-foreground hover:text-foreground"
               >
                 Remove
@@ -547,9 +635,26 @@ function CoverPicker({
           </div>
         </div>
       </div>
-      {error ? (
+      {preview && adjusting ? (
+        <div id={editorId}>
+          <CropEditor
+            src={preview}
+            ratio={row.ratio}
+            crop={row.crop}
+            defaultCrop={(ratio) => coverArea(frame ?? 3 / 4, ratio)}
+            frames={frame ? [{ aspect: frame }] : []}
+            caption={
+              frame
+                ? "The bright area always shows in full; the dashed line is the card in this layout."
+                : "The bright area always shows in full. Simple shows a cover only on a highlighted link; Visual and Bento show every cover."
+            }
+            onChange={(crop, ratio) => onChange({ crop, ratio })}
+          />
+        </div>
+      ) : null}
+      {error || finder.error ? (
         <p className="text-sm text-destructive" role="alert">
-          {error}
+          {error ?? finder.error}
         </p>
       ) : null}
     </div>

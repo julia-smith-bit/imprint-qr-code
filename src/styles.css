@@ -458,6 +458,79 @@
   }
 }
 
+/* The bento grid: four columns of square cells, a quarter of the grid's
+   width each (gap-3 between them). Browsers without container units get a
+   fixed row height instead. */
+.page-bento-wrap {
+  container-type: inline-size;
+}
+
+.page-bento {
+  grid-auto-rows: 6rem;
+  grid-auto-rows: calc((100cqi - 3 * 0.75rem) / 4);
+}
+
+/* A chosen visible area (components/cropped-image.tsx, lib/crop.ts fitArea):
+   the area fits whole and centred, the frame shows the photo around it, and
+   where the photo runs out a blurred copy fills the edge. The frame is a size
+   container; the inline --w --h (the area's share of the photo), --cx --cy
+   (its centre) and --r (the photo's width over height) place the image. */
+.page-crop-frame {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  container-type: size;
+}
+
+.page-crop-frame .page-crop-fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+  filter: blur(16px);
+  transform: scale(1.15);
+  opacity: 0.85;
+}
+
+.page-crop-frame .page-crop {
+  --iw: min(100cqw / var(--w), 100cqh * var(--r) / var(--h));
+  --ih: calc(var(--iw) / var(--r));
+  position: absolute;
+  max-width: none;
+  width: var(--iw);
+  height: var(--ih);
+  left: clamp(
+    min(100cqw - var(--iw), (100cqw - var(--iw)) / 2),
+    50cqw - var(--cx) * var(--iw),
+    max(0px, (100cqw - var(--iw)) / 2)
+  );
+  top: clamp(
+    min(100cqh - var(--ih), (100cqh - var(--ih)) / 2),
+    50cqh - var(--cy) * var(--ih),
+    max(0px, (100cqh - var(--ih)) / 2)
+  );
+}
+
+/* Without container units (older browsers): cover the frame, centred on the area. */
+@supports not (height: 1cqh) {
+  .page-crop-frame .page-crop {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: calc(var(--cx) * 100%) calc(var(--cy) * 100%);
+  }
+}
+
+/* Plain cards keep their tile shape in the grid: no hairline under each one. */
+.page-theme[data-cards="plain"] .page-bento .page-card {
+  border-bottom: 0;
+  border-radius: var(--radius-lg);
+}
+
 /* iOS zooms the page in when a field under 16px is tapped, and stays zoomed.
    Studio fields read at 16px there (only on iOS; elsewhere they keep 14px).
    The emoji search sits in a sheet outside the studio, so it's named here. */
