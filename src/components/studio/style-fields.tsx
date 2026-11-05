@@ -667,9 +667,13 @@ function photoSummary(banner: StyleDraft["banner"], hasPhoto: boolean): string {
   return `Banner, ${banner.height} height${area}`;
 }
 
-/** Page widths the editor's dashed lines show: a phone, and a wide desktop window. */
+/**
+ * Page widths the editor's dashed lines show: a phone, and a full-HD window,
+ * the widest common one. The banner stops growing taller well before that, so
+ * it's where the banner is widest for its height and shows the narrowest band.
+ */
 const GUIDE_PHONE = 390;
-const GUIDE_DESKTOP = 1440;
+const GUIDE_DESKTOP = 1920;
 /** The framed photo's shape (PageHeading's aspect-[3/1]). */
 const FRAMED_RATIO = 3;
 
@@ -677,7 +681,11 @@ const FRAMED_RATIO = 3;
 function photoFrames(banner: StyleDraft["banner"], ratio: number): CropFrame[] {
   if (banner.display === "framed") return [{ aspect: FRAMED_RATIO }];
   const aspectAt = (width: number) => width / photoHeightPx(banner.height, ratio, width);
-  return [{ aspect: aspectAt(GUIDE_DESKTOP) }, { aspect: aspectAt(GUIDE_PHONE) }];
+  // The banner is full width: the photo always fills it (CroppedImage `cover`).
+  return [
+    { aspect: aspectAt(GUIDE_DESKTOP), cover: true },
+    { aspect: aspectAt(GUIDE_PHONE), cover: true },
+  ];
 }
 
 function BannerSection({
@@ -756,7 +764,7 @@ function BannerSection({
           frames={ratio ? photoFrames(banner, ratio) : []}
           caption={
             banner.display === "banner"
-              ? "The bright area always shows in full; the dashed lines are what a wide screen and a phone show around it."
+              ? "The photo always fills the banner, and the bright area shows in full wherever the screen's shape allows. The dashed lines are what a wide screen and a phone show."
               : "The bright area always shows in full; the dashed line is the frame above the title."
           }
           onMeasure={(imageRatio) => setMeasured({ src: preview, ratio: imageRatio })}

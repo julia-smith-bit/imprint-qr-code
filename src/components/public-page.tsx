@@ -101,6 +101,7 @@ export function PagePhoto({
         crop={photo.crop}
         ratio={photo.ratio}
         position={`center ${photo.focus}%`}
+        cover
         fetchPriority="high"
       />
     </div>
@@ -983,9 +984,9 @@ function BentoTile({
         >
           {detail}
           {note ? (
-              // A country name from Intl: the server and browser may word it differently.
-              <span className="sr-only" suppressHydrationWarning>{`, ${note}`}</span>
-            ) : null}
+            // A country name from Intl: the server and browser may word it differently.
+            <span className="sr-only" suppressHydrationWarning>{`, ${note}`}</span>
+          ) : null}
         </span>
       </span>
       {shape === "full" && target.external ? (
@@ -1124,7 +1125,9 @@ function ContactBento({
           picture={
             <TileIcon
               large={isBig(shape)}
-              badge={phone.country ? <FlagBadge code={phone.country} ring="ring-background" /> : null}
+              badge={
+                phone.country ? <FlagBadge code={phone.country} ring="ring-background" /> : null
+              }
             >
               <Phone />
             </TileIcon>

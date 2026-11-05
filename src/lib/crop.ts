@@ -98,16 +98,27 @@ function place(centre: number, size: number): number {
  * What a frame of `frameAspect` (width over height) shows of an image with
  * this area: the area fits whole, centred, and the frame shows the photo
  * around it. The page's CSS (`.page-crop`) draws the same thing.
+ *
+ * `cover` (a full-width banner): the photo always fills the frame. Where the
+ * frame's shape would need more than the photo has, the view shrinks to fit
+ * inside it and trims the area's edges, instead of leaving bands to fill
+ * (`.page-crop-frame[data-cover]`).
  */
-export function fitArea(frameAspect: number, ratio: number, crop: ImageCrop): ImageView {
+export function fitArea(
+  frameAspect: number,
+  ratio: number,
+  crop: ImageCrop,
+  cover = false,
+): ImageView {
   // In the image's own proportions (height 1, width ratio).
   const areaWidth = crop.w * ratio;
   const areaHeight = crop.h;
   const wider = areaWidth / areaHeight > frameAspect;
   const viewWidth = wider ? areaWidth : areaHeight * frameAspect;
   const viewHeight = wider ? areaWidth / frameAspect : areaHeight;
-  const width = viewWidth / ratio;
-  const height = viewHeight;
+  const over = cover ? Math.max(1, viewWidth / ratio, viewHeight) : 1;
+  const width = viewWidth / ratio / over;
+  const height = viewHeight / over;
   return {
     left: place(crop.x + crop.w / 2, width),
     top: place(crop.y + crop.h / 2, height),
@@ -119,7 +130,8 @@ export function fitArea(frameAspect: number, ratio: number, crop: ImageCrop): Im
 /**
  * What a frame shows with no area chosen (object-fit: cover at this
  * position, 0–100 each way): the editor starts from it, so opening the editor
- * changes nothing until the box moves.
+ * changes nothing until the box moves. For a banner (`cover` in fitArea) that
+ * holds at every width once the area comes from the widest frame it shows in.
  */
 export function coverArea(frameAspect: number, ratio: number, focusX = 50, focusY = 50): ImageCrop {
   const w = frameAspect >= ratio ? 1 : frameAspect / ratio;

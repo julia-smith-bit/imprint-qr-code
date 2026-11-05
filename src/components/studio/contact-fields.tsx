@@ -123,46 +123,52 @@ export function ContactFields({
         id="contact:images"
         title="Photo & logo"
         summary={
-          hasPhoto && hasLogo ? "Photo and logo" : hasPhoto ? "Photo" : hasLogo ? "Logo" : "None yet"
+          hasPhoto && hasLogo
+            ? "Photo and logo"
+            : hasPhoto
+              ? "Photo"
+              : hasLogo
+                ? "Logo"
+                : "None yet"
         }
       >
-      <div className="grid gap-4 sm:grid-cols-2">
-      <LogoDrop
-        label="Photo"
-        noun="photo"
-        hint="A portrait, shown in a circle"
-        preview={imagePreview(draft.photo)}
-        limits={PHOTO_UPLOAD}
-        onChange={(upload) =>
-          onChange((current) => ({
-            ...current,
-            photo: upload ? { id: null, upload } : NO_IMAGE,
-            // A new photo starts with the usual look.
-            photoArea: null,
-          }))
-        }
-        area={draft.photoArea}
-        onArea={(area) => set("photoArea", area)}
-        round
-      />
-      <LogoDrop
-        label="Logo"
-        hint="Your organization's mark"
-        preview={imagePreview(draft.logo)}
-        limits={LOGO_UPLOAD}
-        onChange={(upload) =>
-          onChange((current) => ({
-            ...current,
-            logo: upload ? { id: null, upload } : NO_IMAGE,
-            theme: withLogoArea(current.theme, null),
-          }))
-        }
-        area={draft.theme.logoCrop ?? null}
-        onArea={(area) =>
-          onChange((current) => ({ ...current, theme: withLogoArea(current.theme, area) }))
-        }
-      />
-      </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <LogoDrop
+            label="Photo"
+            noun="photo"
+            hint="A portrait, shown in a circle"
+            preview={imagePreview(draft.photo)}
+            limits={PHOTO_UPLOAD}
+            onChange={(upload) =>
+              onChange((current) => ({
+                ...current,
+                photo: upload ? { id: null, upload } : NO_IMAGE,
+                // A new photo starts with the usual look.
+                photoArea: null,
+              }))
+            }
+            area={draft.photoArea}
+            onArea={(area) => set("photoArea", area)}
+            round
+          />
+          <LogoDrop
+            label="Logo"
+            hint="Your organization's mark"
+            preview={imagePreview(draft.logo)}
+            limits={LOGO_UPLOAD}
+            onChange={(upload) =>
+              onChange((current) => ({
+                ...current,
+                logo: upload ? { id: null, upload } : NO_IMAGE,
+                theme: withLogoArea(current.theme, null),
+              }))
+            }
+            area={draft.theme.logoCrop ?? null}
+            onArea={(area) =>
+              onChange((current) => ({ ...current, theme: withLogoArea(current.theme, area) }))
+            }
+          />
+        </div>
       </FoldSection>
 
       <FoldSection
@@ -170,79 +176,79 @@ export function ContactFields({
         title="About"
         summary={about.length ? shortLabel(about.join(" · "), 48) : "Add a name"}
       >
-      <div className="grid gap-4 sm:grid-cols-2">
-      <div className="flex flex-col gap-2 sm:col-span-2">
-        <Label htmlFor={nameId}>Name</Label>
-        <EmojiInput
-          id={nameId}
-          label="Name"
-          value={draft.name}
-          max={NAME_MAX}
-          onValueChange={(value) => set("name", value)}
-          placeholder="Ada Lovelace"
-          autoComplete="name"
-        />
-      </div>
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={jobId}>
-          Job title <span className="font-normal text-muted-foreground">(optional)</span>
-        </Label>
-        <EmojiInput
-          id={jobId}
-          label="Job title"
-          value={draft.jobTitle}
-          max={JOB_TITLE_MAX}
-          onValueChange={(value) => set("jobTitle", value)}
-          placeholder={draft.hints?.jobTitle ?? "Head of design"}
-          autoComplete="organization-title"
-        />
-      </div>
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={orgId}>Organization</Label>
-        <EmojiInput
-          id={orgId}
-          label="Organization"
-          value={draft.org}
-          max={ORG_MAX}
-          onValueChange={(value) => set("org", value)}
-          autoComplete="organization"
-        />
-      </div>
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={pronounsId}>
-          Pronouns <span className="font-normal text-muted-foreground">(optional)</span>
-        </Label>
-        <EmojiInput
-          id={pronounsId}
-          label="Pronouns"
-          value={draft.pronouns}
-          max={PRONOUNS_MAX}
-          onValueChange={(value) => set("pronouns", value)}
-          placeholder="she/her"
-          autoComplete="off"
-        />
-      </div>
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={urlId}>Website</Label>
-        <Input
-          id={urlId}
-          value={draft.website}
-          maxLength={URL_MAX}
-          onChange={(event) => set("website", event.target.value)}
-          placeholder="example.com"
-          autoComplete="url"
-          spellCheck={false}
-          autoCapitalize="off"
-        />
-        {draft.layout === "bento" ? (
-          <ContactCoverField
-            url={draft.website}
-            cover={draft.websiteCover}
-            onCover={(cover) => set("websiteCover", cover)}
-          />
-        ) : null}
-      </div>
-      </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-2 sm:col-span-2">
+            <Label htmlFor={nameId}>Name</Label>
+            <EmojiInput
+              id={nameId}
+              label="Name"
+              value={draft.name}
+              max={NAME_MAX}
+              onValueChange={(value) => set("name", value)}
+              placeholder="Ada Lovelace"
+              autoComplete="name"
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={jobId}>
+              Job title <span className="font-normal text-muted-foreground">(optional)</span>
+            </Label>
+            <EmojiInput
+              id={jobId}
+              label="Job title"
+              value={draft.jobTitle}
+              max={JOB_TITLE_MAX}
+              onValueChange={(value) => set("jobTitle", value)}
+              placeholder={draft.hints?.jobTitle ?? "Head of design"}
+              autoComplete="organization-title"
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={orgId}>Organization</Label>
+            <EmojiInput
+              id={orgId}
+              label="Organization"
+              value={draft.org}
+              max={ORG_MAX}
+              onValueChange={(value) => set("org", value)}
+              autoComplete="organization"
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={pronounsId}>
+              Pronouns <span className="font-normal text-muted-foreground">(optional)</span>
+            </Label>
+            <EmojiInput
+              id={pronounsId}
+              label="Pronouns"
+              value={draft.pronouns}
+              max={PRONOUNS_MAX}
+              onValueChange={(value) => set("pronouns", value)}
+              placeholder="she/her"
+              autoComplete="off"
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={urlId}>Website</Label>
+            <Input
+              id={urlId}
+              value={draft.website}
+              maxLength={URL_MAX}
+              onChange={(event) => set("website", event.target.value)}
+              placeholder="example.com"
+              autoComplete="url"
+              spellCheck={false}
+              autoCapitalize="off"
+            />
+            {draft.layout === "bento" ? (
+              <ContactCoverField
+                url={draft.website}
+                cover={draft.websiteCover}
+                onCover={(cover) => set("websiteCover", cover)}
+              />
+            ) : null}
+          </div>
+        </div>
       </FoldSection>
 
       <FoldSection
@@ -250,74 +256,74 @@ export function ContactFields({
         title="Phones & emails"
         summary={reach.length ? reach.join(" · ") : "None yet"}
       >
-      <TypedRows
-        title="Phone"
-        rows={draft.phones}
-        labels={PHONE_LABELS}
-        max={LIMITS.maxPhones}
-        maxLength={PHONE_MAX}
-        inputType="tel"
-        autoComplete="tel"
-        renderField={(row, field) => (
-          <PhoneField
-            {...field}
-            value={row.value}
-            country={cleanPhoneCountry(row.country)}
-            maxLength={PHONE_MAX}
-            onChange={(patch) =>
-              onChange((current) => ({
-                ...current,
-                phones: current.phones.map((phone) =>
-                  phone.key === row.key ? { ...phone, ...patch } : phone,
-                ),
-              }))
-            }
-          />
-        )}
-        onAdd={() =>
-          onChange((current) => ({ ...current, phones: [...current.phones, emptyPhoneRow()] }))
-        }
-        onUpdate={(key, patch) =>
-          onChange((current) => ({
-            ...current,
-            phones: current.phones.map((row) =>
-              row.key === key ? { ...row, ...(patch as Partial<typeof row>) } : row,
-            ),
-          }))
-        }
-        onRemove={(key) =>
-          onChange((current) => ({
-            ...current,
-            phones: current.phones.filter((row) => row.key !== key),
-          }))
-        }
-      />
-      <TypedRows
-        title="Email"
-        rows={draft.emails}
-        labels={EMAIL_LABELS}
-        max={LIMITS.maxEmails}
-        maxLength={EMAIL_MAX}
-        inputType="email"
-        autoComplete="email"
-        onAdd={() =>
-          onChange((current) => ({ ...current, emails: [...current.emails, emptyEmailRow()] }))
-        }
-        onUpdate={(key, patch) =>
-          onChange((current) => ({
-            ...current,
-            emails: current.emails.map((row) =>
-              row.key === key ? { ...row, ...(patch as Partial<typeof row>) } : row,
-            ),
-          }))
-        }
-        onRemove={(key) =>
-          onChange((current) => ({
-            ...current,
-            emails: current.emails.filter((row) => row.key !== key),
-          }))
-        }
-      />
+        <TypedRows
+          title="Phone"
+          rows={draft.phones}
+          labels={PHONE_LABELS}
+          max={LIMITS.maxPhones}
+          maxLength={PHONE_MAX}
+          inputType="tel"
+          autoComplete="tel"
+          renderField={(row, field) => (
+            <PhoneField
+              {...field}
+              value={row.value}
+              country={cleanPhoneCountry(row.country)}
+              maxLength={PHONE_MAX}
+              onChange={(patch) =>
+                onChange((current) => ({
+                  ...current,
+                  phones: current.phones.map((phone) =>
+                    phone.key === row.key ? { ...phone, ...patch } : phone,
+                  ),
+                }))
+              }
+            />
+          )}
+          onAdd={() =>
+            onChange((current) => ({ ...current, phones: [...current.phones, emptyPhoneRow()] }))
+          }
+          onUpdate={(key, patch) =>
+            onChange((current) => ({
+              ...current,
+              phones: current.phones.map((row) =>
+                row.key === key ? { ...row, ...(patch as Partial<typeof row>) } : row,
+              ),
+            }))
+          }
+          onRemove={(key) =>
+            onChange((current) => ({
+              ...current,
+              phones: current.phones.filter((row) => row.key !== key),
+            }))
+          }
+        />
+        <TypedRows
+          title="Email"
+          rows={draft.emails}
+          labels={EMAIL_LABELS}
+          max={LIMITS.maxEmails}
+          maxLength={EMAIL_MAX}
+          inputType="email"
+          autoComplete="email"
+          onAdd={() =>
+            onChange((current) => ({ ...current, emails: [...current.emails, emptyEmailRow()] }))
+          }
+          onUpdate={(key, patch) =>
+            onChange((current) => ({
+              ...current,
+              emails: current.emails.map((row) =>
+                row.key === key ? { ...row, ...(patch as Partial<typeof row>) } : row,
+              ),
+            }))
+          }
+          onRemove={(key) =>
+            onChange((current) => ({
+              ...current,
+              emails: current.emails.filter((row) => row.key !== key),
+            }))
+          }
+        />
       </FoldSection>
 
       <FoldSection
@@ -333,54 +339,51 @@ export function ContactFields({
                 : "None yet"
         }
       >
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={addressId}>
-          Address <span className="font-normal text-muted-foreground">(optional)</span>
-        </Label>
-        <Textarea
-          id={addressId}
-          value={draft.address}
-          maxLength={ADDRESS_MAX}
-          onChange={(event) => set("address", event.target.value)}
-          placeholder={draft.hints?.address ?? "12 Queen St W\nToronto, ON"}
-          rows={3}
-          className="min-h-20"
-          autoComplete="street-address"
-        />
-        <p className="text-xs text-muted-foreground">
-          Up to three lines. Visitors get an Open in Maps button.
-        </p>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <div className="flex items-baseline justify-between gap-3">
-          <Label htmlFor={noteId}>
-            Note <span className="font-normal text-muted-foreground">(optional)</span>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor={addressId}>
+            Address <span className="font-normal text-muted-foreground">(optional)</span>
           </Label>
-          <span className="text-xs tabular-nums text-muted-foreground">
-            {graphemeCount(draft.note)} / {NOTE_MAX}
-          </span>
+          <Textarea
+            id={addressId}
+            value={draft.address}
+            maxLength={ADDRESS_MAX}
+            onChange={(event) => set("address", event.target.value)}
+            placeholder={draft.hints?.address ?? "12 Queen St W\nToronto, ON"}
+            rows={3}
+            className="min-h-20"
+            autoComplete="street-address"
+          />
+          <p className="text-xs text-muted-foreground">
+            Up to three lines. Visitors get an Open in Maps button.
+          </p>
         </div>
-        <EmojiTextarea
-          id={noteId}
-          label="Note"
-          value={draft.note}
-          max={NOTE_MAX}
-          onValueChange={(value) => set("note", value)}
-          placeholder="Happy to talk about print, type and small presses."
-          rows={3}
-          className="min-h-20"
-        />
-      </div>
 
+        <div className="flex flex-col gap-2">
+          <div className="flex items-baseline justify-between gap-3">
+            <Label htmlFor={noteId}>
+              Note <span className="font-normal text-muted-foreground">(optional)</span>
+            </Label>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {graphemeCount(draft.note)} / {NOTE_MAX}
+            </span>
+          </div>
+          <EmojiTextarea
+            id={noteId}
+            label="Note"
+            value={draft.note}
+            max={NOTE_MAX}
+            onValueChange={(value) => set("note", value)}
+            placeholder="Happy to talk about print, type and small presses."
+            rows={3}
+            className="min-h-20"
+          />
+        </div>
       </FoldSection>
 
       <ExtraLinks
         rows={draft.links}
         covers={draft.layout === "bento"}
-        onChange={(update) =>
-          onChange((current) => ({ ...current, links: update(current.links) }))
-        }
+        onChange={(update) => onChange((current) => ({ ...current, links: update(current.links) }))}
       />
 
       <SocialFields
@@ -437,18 +440,36 @@ function TypedRows<Row extends { key: string; label: string; value: string }>({
         const valueId = `${baseId}-value-${row.key}`;
         const typeId = `${baseId}-type-${row.key}`;
         return (
+          // The label has a row of its own and the controls line up by their tops,
+          // so a note under the value (a phone's problem) never lifts the field
+          // away from the type and Remove beside it.
           <div
             key={row.key}
             className={cn(
-              "grid items-end gap-2",
+              "grid items-start gap-2",
               // A number with its country needs the row's width on a phone:
-              // the type and Remove sit above it there.
+              // the type and Remove sit above it there, then the label and the number.
               renderField
                 ? "grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_auto]"
                 : "grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_auto]",
             )}
           >
-            <div className="flex flex-col gap-2">
+            <Label
+              htmlFor={valueId}
+              className={cn(
+                renderField
+                  ? "col-span-2 row-start-2 sm:col-span-1 sm:col-start-2 sm:row-start-1"
+                  : "col-start-2 row-start-1",
+              )}
+            >
+              {name}
+            </Label>
+            <div
+              className={cn(
+                "col-start-1",
+                renderField ? "row-start-1 sm:row-start-2" : "row-start-2",
+              )}
+            >
               <Label htmlFor={typeId} className="sr-only">
                 {`${name} type`}
               </Label>
@@ -467,11 +488,12 @@ function TypedRows<Row extends { key: string; label: string; value: string }>({
             </div>
             <div
               className={cn(
-                "flex flex-col gap-2",
-                renderField && "order-last col-span-2 sm:order-none sm:col-span-1",
+                "min-w-0",
+                renderField
+                  ? "col-span-2 row-start-3 sm:col-span-1 sm:col-start-2 sm:row-start-2"
+                  : "col-start-2 row-start-2",
               )}
             >
-              <Label htmlFor={valueId}>{name}</Label>
               {renderField ? (
                 renderField(row, {
                   id: valueId,
@@ -493,7 +515,12 @@ function TypedRows<Row extends { key: string; label: string; value: string }>({
               type="button"
               onClick={() => onRemove(row.key)}
               disabled={rows.length === 1}
-              className="pressable inline-flex size-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+              className={cn(
+                renderField
+                  ? "row-start-1 sm:col-start-3 sm:row-start-2"
+                  : "col-start-3 row-start-2",
+                "pressable inline-flex size-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-40",
+              )}
               aria-label={`Remove ${name}`}
               title={`Remove ${name}`}
             >
@@ -736,7 +763,13 @@ function ContactCoverField({
     const result = await finder.find(address);
     if (!result) return;
     if (result.state === "found") {
-      onCover({ imageId: null, previewFor: address, upload: result.upload, crop: null, ratio: null });
+      onCover({
+        imageId: null,
+        previewFor: address,
+        upload: result.upload,
+        crop: null,
+        ratio: null,
+      });
     } else if (result.state === "none") {
       onCover({ imageId: null, previewFor: address });
     } else {
