@@ -21,6 +21,7 @@ import {
 } from "./creations.ts";
 import { FREE_ENTITLEMENTS } from "./entitlements.ts";
 import type { PageBlock, PageSocial } from "./link-hub.ts";
+import { cleanPhoneCountry, formatPhone } from "./phone.ts";
 import { parseSocialInput, socialLabel, socialUrl, type SocialPlatform } from "./socials.ts";
 
 /**
@@ -212,6 +213,8 @@ export function contactPreview(input: {
   note?: string;
   address?: string;
   phones?: readonly { label: string; value: string }[];
+  /** The country numbers without "+" are read in (the page's setting). */
+  phoneCountry?: string;
   emails?: readonly { label: string; value: string }[];
   links?: readonly { id?: string; label: string; url: string; cover?: PreviewCover | null }[];
   socials?: readonly PreviewSocial[];
@@ -224,8 +227,13 @@ export function contactPreview(input: {
 }): ContactPreview {
   const name = cleanLabel(input.name).slice(0, NAME_MAX);
   const rawWebsite = input.website.trim();
+  // Formatted as saving formats them, so the preview shows what the page will.
+  const phoneCountry = cleanPhoneCountry(input.phoneCountry);
   const phones = (input.phones ?? [{ label: "mobile", value: input.phone ?? "" }])
-    .map((row) => ({ label: row.label, value: cleanLabel(row.value) }))
+    .map((row) => {
+      const { display, tel } = formatPhone(cleanLabel(row.value), phoneCountry);
+      return { label: row.label, value: display, ...(tel ? { tel } : {}) };
+    })
     .filter((row) => row.value)
     .slice(0, LIMITS.maxPhones);
   const emails = (input.emails ?? [{ label: "work", value: input.email ?? "" }])

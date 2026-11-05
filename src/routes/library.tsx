@@ -33,7 +33,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatCount } from "@/lib/analytics";
 import { getLibraryStats, type LibraryStats } from "@/lib/analytics.functions";
-import { isCreationId } from "@/lib/creations";
+import { isCreationId } from "@/lib/page-view";
 import {
   deleteCreation,
   getLibrary,

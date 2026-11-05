@@ -164,6 +164,11 @@ export type ContactDraft = StyleDraft & {
   website: string;
   address: string;
   note: string;
+  /**
+   * The country numbers without "+" are read in ("IN"). Empty in a new draft
+   * (the server renders it too): the studio fills in the browser's guess.
+   */
+  phoneCountry: string;
   phones: PhoneRow[];
   emails: EmailRow[];
   links: ContactLinkRow[];
@@ -243,6 +248,7 @@ export function emptyContactDraft(): ContactDraft {
     website: "",
     address: "",
     note: "",
+    phoneCountry: "",
     // Fixed keys for the first rows, like the first link row (server render).
     phones: [emptyPhoneRow("phone001")],
     emails: [emptyEmailRow("email001")],
@@ -351,6 +357,7 @@ function contactInput(draft: ContactDraft): ContactInput {
     websiteRatio: draft.websiteCover.ratio ?? undefined,
     address: draft.address,
     note: draft.note,
+    phoneCountry: draft.phoneCountry || undefined,
     phones: draft.phones.map(({ label, value }) => ({ label, value })),
     emails: draft.emails.map(({ label, value }) => ({ label, value })),
     links: draft.links.map((row) => ({
@@ -728,10 +735,11 @@ export function draftsFromCreation(
       website: contact.website,
       address: contact.address,
       note: contact.note,
+      phoneCountry: contact.phoneCountry,
       // Always one phone and one email row to type into.
       phones:
         contact.phones.length > 0
-          ? contact.phones.map((phone) => ({ ...emptyPhoneRow(), ...phone }))
+          ? contact.phones.map(({ label, value }) => ({ ...emptyPhoneRow(), label, value }))
           : [emptyPhoneRow()],
       emails:
         contact.emails.length > 0

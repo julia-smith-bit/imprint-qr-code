@@ -32,6 +32,20 @@ describe("encodeVCard: richer contacts", () => {
     assert.match(encodeVCard({ ...base, name: "Cher" }), /\nN:;Cher;;;\n/);
   });
 
+  it("saves the full international number, so the contact dials from anywhere", () => {
+    const card = encodeVCard({
+      ...base,
+      phones: [
+        { label: "mobile", value: "+91 98765 43210", tel: "+919876543210" },
+        { label: "work", value: "(567) 345-6789", tel: "+15673456789" },
+        { label: "home", value: "98765 43210" }, // couldn't be read: kept as written
+      ],
+    });
+    assert.match(card, /\nTEL;TYPE=CELL:\+919876543210\n/);
+    assert.match(card, /\nTEL;TYPE=WORK:\+15673456789\n/);
+    assert.match(card, /\nTEL;TYPE=HOME:98765 43210\n/);
+  });
+
   it("writes title, typed numbers and emails, address, links, profiles and note", () => {
     const card = encodeVCard({
       ...base,

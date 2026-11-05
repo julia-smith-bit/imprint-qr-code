@@ -28,7 +28,8 @@ export type VCardPayload = {
   note?: string;
   /** Up to three lines. */
   address?: string;
-  phones?: readonly { label: string; value: string }[];
+  /** `tel`: the number in E.164, saved in place of the shown text when present. */
+  phones?: readonly { label: string; value: string; tel?: string }[];
   emails?: readonly { label: string; value: string }[];
   /** Extra links, after the website. */
   urls?: readonly string[];
@@ -145,9 +146,11 @@ export function encodeVCard(input: VCardPayload): string {
   const title = input.title?.trim();
   if (title) lines.push(`TITLE:${escapeVCard(title)}`);
 
-  const phones = input.phones ?? (input.phone.trim() ? [{ label: "mobile", value: input.phone }] : []);
+  const phones: readonly { label: string; value: string; tel?: string }[] =
+    input.phones ?? (input.phone.trim() ? [{ label: "mobile", value: input.phone }] : []);
   for (const phone of phones) {
-    const value = phone.value.trim();
+    // The full international number, so the saved contact dials from anywhere.
+    const value = (phone.tel ?? phone.value).trim();
     if (value) lines.push(`TEL;TYPE=${TEL_TYPES[phone.label] ?? "VOICE"}:${escapeVCard(value)}`);
   }
   if (input.emails) {

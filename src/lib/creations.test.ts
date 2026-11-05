@@ -320,6 +320,61 @@ describe("sanitizeContact", () => {
     assert.equal(ok.data.website, "https://example.com/");
     assert.equal(parseContactData(JSON.stringify(ok.data))?.email, "ada@example.com");
   });
+
+  it("saves numbers the same way whoever writes them, with the number to dial", () => {
+    // What the studio or an agent might send, in any of the usual shapes.
+    const saved = sanitizeContact({
+      name: "Ada",
+      phones: [
+        { label: "mobile", value: "567.345.6789" },
+        { label: "work", value: "+1 567 345 6790" },
+        { label: "home", value: "+44 20 7946 0018" },
+      ],
+    });
+    assert.equal(saved.state, "ready");
+    if (saved.state !== "ready") return;
+    assert.equal(saved.data.phoneCountry, "US");
+    assert.deepEqual(saved.data.phones, [
+      { label: "mobile", value: "(567) 345-6789", tel: "+15673456789" },
+      { label: "work", value: "+1 (567) 345-6790", tel: "+15673456790" },
+      { label: "home", value: "+44 20 7946 0018", tel: "+442079460018" },
+    ]);
+    assert.equal(saved.data.phone, "(567) 345-6789");
+    // A page saved before shows the same way when it's read.
+    const older = JSON.stringify({ name: "Ada", phones: [{ label: "mobile", value: "567 345 6789" }] });
+    assert.equal(parseContactData(older)?.phones[0]?.value, "(567) 345-6789");
+  });
+
+  it("reads numbers without + in the page's country, so Indian numbers stay Indian", () => {
+    const india = sanitizeContact({
+      name: "Asha",
+      phoneCountry: "in",
+      phones: [{ label: "mobile", value: "98765 43210" }],
+    });
+    assert.equal(india.state, "ready");
+    if (india.state !== "ready") return;
+    assert.equal(india.data.phoneCountry, "IN");
+    assert.deepEqual(india.data.phones, [
+      { label: "mobile", value: "+91 98765 43210", tel: "+919876543210" },
+    ]);
+    // On a US page it can't be a real number, so it's kept as written, never (987) 654-3210.
+    const us = sanitizeContact({ name: "Asha", phones: [{ label: "mobile", value: "98765 43210" }] });
+    assert.equal(us.state === "ready" && us.data.phones[0]?.value, "98765 43210");
+    assert.equal(us.state === "ready" && us.data.phones[0]?.tel, undefined);
+  });
+
+  it("works out the number to dial itself, and serves no page from Russia", () => {
+    const sent = sanitizeContact({
+      name: "Ada",
+      phoneCountry: "RU",
+      // An agent can't point the call button somewhere else.
+      phones: [{ label: "mobile", value: "567 345 6789", tel: "+19005550100" } as never],
+    });
+    assert.equal(sent.state, "ready");
+    if (sent.state !== "ready") return;
+    assert.equal(sent.data.phoneCountry, "US");
+    assert.equal(sent.data.phones[0]?.tel, "+15673456789");
+  });
 });
 
 describe("contact pages (lists, links, profiles)", () => {

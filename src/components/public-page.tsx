@@ -22,7 +22,8 @@ import type { ContactAction, ShareChannel } from "@/lib/analytics";
 import { packBento, type BentoKind, type BentoShape } from "@/lib/bento";
 import { cropAspect, type ImageCrop } from "@/lib/crop";
 import { contactRowLabel, type ContactView } from "@/lib/contact-page";
-import { linkHost, mapsUrl, type PageLayout } from "@/lib/creations";
+import type { PageLayout } from "@/lib/creations";
+import { linkHost, mapsUrl } from "@/lib/page-view";
 import { imageSrc } from "@/lib/images";
 import type { PageBlock, PageLink, PageSocial } from "@/lib/link-hub";
 import type { BannerFocus, ResolvedPhoto, ResolvedTheme } from "@/lib/theme";
@@ -1041,6 +1042,14 @@ function MapPattern() {
   );
 }
 
+/**
+ * A number's call link: the full international number when it could be read,
+ * so a visitor abroad reaches it too; otherwise the digits as written.
+ */
+function telHref(phone: { value: string; tel?: string }): string {
+  return `tel:${phone.tel ?? phone.value.replace(/[^\d+]/g, "")}`;
+}
+
 /** The contact page's call, email, website, address and links as bento tiles. */
 function ContactBento({
   contact,
@@ -1084,7 +1093,7 @@ function ContactBento({
       render: (shape) => (
         <BentoTile
           shape={shape}
-          href={`tel:${phone.value.replace(/[^\d+]/g, "")}`}
+          href={telHref(phone)}
           label={contactRowLabel("Call", phone.label, manyPhones)}
           detail={phone.value}
           wrapDetail
@@ -1401,7 +1410,7 @@ export function ContactDetails({
         {contact.phones.map((phone, index) => (
           <ContactRow
             key={`phone-${index}`}
-            href={`tel:${phone.value.replace(/[^\d+]/g, "")}`}
+            href={telHref(phone)}
             icon={<Phone className="size-4" aria-hidden />}
             label={contactRowLabel("Call", phone.label, manyPhones)}
             value={phone.value}

@@ -2,6 +2,8 @@ import { EMAIL_PATTERN, URL_MAX, normalizeLinkUrl } from "./addresses.ts";
 import { sanitizeCrop, sanitizeRatio, type ImageCrop } from "./crop.ts";
 import { FREE_ENTITLEMENTS, type Entitlements } from "./entitlements.ts";
 import { isImageId } from "./images.ts";
+import { cleanPhoneCountry, formatPhone, type CountryCode } from "./phone.ts";
+import { isCreationId, isPageLayout, linkHost, mapsUrl, visibleItems } from "./page-view.ts";
 import { clipGraphemes, normalizeText } from "./text.ts";
 import type { VCardPayload } from "./qr.ts";
 import {
@@ -13,6 +15,8 @@ import {
 } from "./socials.ts";
 
 export { EMAIL_PATTERN, URL_MAX, normalizeLinkUrl };
+// Kept here for the studio and the server; public pages import them from page-view.ts.
+export { isCreationId, isPageLayout, linkHost, mapsUrl, visibleItems };
 
 /**
  * Creations are the public pages a QR can open: a page of links (/l/<id>) or
@@ -93,7 +97,13 @@ export type PhoneLabel = (typeof PHONE_LABELS)[number];
 export const EMAIL_LABELS = ["work", "home", "other"] as const;
 export type EmailLabel = (typeof EMAIL_LABELS)[number];
 
-export type ContactPhone = { label: PhoneLabel; value: string };
+export type ContactPhone = {
+  label: PhoneLabel;
+  /** As the page shows it ("(567) 345-6789", "+44 20 7946 0018"). */
+  value: string;
+  /** The number to dial, E.164 ("+15673456789"); absent when it couldn't be read. */
+  tel?: string;
+};
 export type ContactEmail = { label: EmailLabel; value: string };
 /**
  * An extra link on a contact page ("Book a call"). Its cover is found
@@ -131,6 +141,8 @@ export type ContactData = {
   note: string;
   /** Up to three lines, shown with "Open in Maps". */
   address: string;
+  /** The country numbers without "+" are read in (ISO 3166, "US", "IN"). */
+  phoneCountry: CountryCode;
   phones: ContactPhone[];
   emails: ContactEmail[];
   links: ContactLink[];
@@ -158,12 +170,7 @@ export type LinkDraft = {
 export type ItemDraft = LinkDraft | { type: "header" | "text"; id?: string; text: string };
 
 const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
-const CREATION_ID = /^[a-z0-9]{16}$/;
 const ITEM_ID = /^[a-z0-9]{8}$/;
-
-export function isCreationId(value: unknown): value is string {
-  return typeof value === "string" && CREATION_ID.test(value);
-}
 
 export function isItemId(value: unknown): value is string {
   return typeof value === "string" && ITEM_ID.test(value);
@@ -181,14 +188,6 @@ export function randomId(length: number): string {
 
 export function creationPath(kind: CreationKind, id: string): string {
   return kind === "links" ? `/l/${id}` : `/c/${id}`;
-}
-
-export function linkHost(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
 }
 
 export function cleanLabel(value: string): string {
@@ -379,18 +378,6 @@ export function sanitizeLinksPage(
   };
 }
 
-/**
- * Items as a page shows them: a section header only appears when something
- * follows it before the next header, so an emptied section disappears.
- */
-export function visibleItems(items: readonly PageItem[]): PageItem[] {
-  return items.filter((item, index) => {
-    if (item.type !== "header") return true;
-    const next = items[index + 1];
-    return next !== undefined && next.type !== "header";
-  });
-}
-
 /** Something a visitor can tap, as analytics records it. */
 export type PageTarget = { id: string; label: string; url: string };
 
@@ -421,6 +408,7 @@ export type ContactSanitize =
 export type ContactInput = Partial<
   Omit<
     ContactData,
+    | "phoneCountry"
     | "phones"
     | "emails"
     | "links"
@@ -433,6 +421,8 @@ export type ContactInput = Partial<
     | "photoRatio"
   >
 > & {
+  phoneCountry?: unknown;
+  /** A `tel` sent in is ignored: it's always worked out from the number. */
   phones?: readonly { label?: unknown; value?: unknown }[];
   emails?: readonly { label?: unknown; value?: unknown }[];
   links?: readonly {
@@ -493,9 +483,12 @@ export function sanitizeContact(input: ContactInput, options: SanitizeOptions = 
     ? input.emails
     : [{ label: "work", value: input.email ?? "" }];
 
+  // Numbers are written the same way on every save (the studio or an agent)
+  // and every read (pages saved before): lib/phone.ts.
+  const phoneCountry = cleanPhoneCountry(input.phoneCountry);
   const phones: ContactPhone[] = [];
   for (const row of phoneRows) {
-    const value = cleanLabel(String(row?.value ?? ""));
+    const { display: value, tel } = formatPhone(cleanLabel(String(row?.value ?? "")), phoneCountry);
     if (!value) continue;
     if (value.length > PHONE_MAX || !PHONE.test(value)) {
       if (reading) continue;
@@ -505,7 +498,7 @@ export function sanitizeContact(input: ContactInput, options: SanitizeOptions = 
       if (reading) continue;
       return fail(`Use at most ${entitlements.maxPhones} phone numbers.`);
     }
-    phones.push({ label: oneOf(PHONE_LABELS, row?.label, "mobile"), value });
+    phones.push({ label: oneOf(PHONE_LABELS, row?.label, "mobile"), value, ...(tel ? { tel } : {}) });
   }
 
   const emails: ContactEmail[] = [];
@@ -607,6 +600,7 @@ export function sanitizeContact(input: ContactInput, options: SanitizeOptions = 
       jobTitle,
       note,
       address,
+      phoneCountry,
       phones,
       emails,
       links,
@@ -627,11 +621,6 @@ export function contactTargets(data: ContactData): PageTarget[] {
       url: socialUrl(profile),
     })),
   ];
-}
-
-/** A maps search for the address (a plain link: nothing loads from a map service). */
-export function mapsUrl(address: string): string {
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address.replace(/\n/g, ", "))}`;
 }
 
 function parseJson(value: unknown): unknown {
@@ -720,10 +709,6 @@ export function contactToVCard(
     })),
     photo,
   };
-}
-
-export function isPageLayout(value: unknown): value is PageLayout {
-  return value === "simple" || value === "visual" || value === "bento";
 }
 
 /** The layouts a page of this kind may use; anything else shows as a list. */
