@@ -192,6 +192,7 @@ export function linkHost(url: string): string {
 }
 
 export function cleanLabel(value: string): string {
+  // eslint-disable-next-line no-control-regex -- control characters are stripped on purpose.
   return normalizeText(value).replace(/[\r\n\u0000]/g, " ").replace(/\s+/g, " ").trim();
 }
 
@@ -199,6 +200,7 @@ export function cleanLabel(value: string): string {
 export function cleanText(value: string, max: number): string {
   const cleaned = normalizeText(value)
     .replace(/\r\n?/g, "\n")
+    // eslint-disable-next-line no-control-regex -- control characters are stripped on purpose.
     .replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " ")
     .split("\n")
     .map((line) => line.replace(/\s+/g, " ").trim())

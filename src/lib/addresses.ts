@@ -10,6 +10,7 @@ export const EMAIL_PATTERN = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]+$
 export function normalizeLinkUrl(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > URL_MAX) return null;
+  // eslint-disable-next-line no-control-regex -- NUL is refused on purpose.
   if (/[\s\u0000]/.test(trimmed)) return null;
   const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
   let url: URL;

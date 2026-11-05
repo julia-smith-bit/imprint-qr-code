@@ -197,6 +197,7 @@ function slugPart(value: string): string {
 }
 
 export function asciiFilename(name: string, ext: ExportFormat): string {
+  // eslint-disable-next-line no-control-regex -- control characters are stripped on purpose.
   const trimmed = name.replace(/[\r\n\u0000]+/g, "").trim();
   const withoutExt = trimmed.replace(/\.(png|svg)$/i, "");
   const cleaned = withoutExt
