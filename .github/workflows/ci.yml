@@ -59,6 +59,11 @@ jobs:
       - name: Build
         run: npm run build
 
+      # What a QR scan downloads stays free of the studio's phone library and
+      # search list, and the flags and emoji data made it into the build.
+      - name: Public page bundle
+        run: npm run check:bundle
+
   audit:
     name: Dependency audit
     runs-on: ubuntu-latest

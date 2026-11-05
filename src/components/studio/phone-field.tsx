@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Command } from "cmdk";
 import { Check, ChevronDown, Search } from "lucide-react";
-import { CountryFlag, countryName } from "@/components/country-flag";
+import { CountryFlag } from "@/components/country-flag";
+import { countryName } from "@/lib/country-names";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Popover } from "@/components/ui/popover";
@@ -10,7 +11,7 @@ import {
   callingCode,
   countrySearchScore,
   eraseAcross,
-  isRealPhone,
+  phoneProblem,
   phoneExample,
   switchPhoneCountry,
   typePhone,
@@ -115,6 +116,9 @@ function CountryPicker({
   const trigger = (
     <button
       type="button"
+      // The country's name comes from Intl, which the server and the browser may word
+      // differently ("Türkiye" / "Turkey"): either is right, so no hydration warning.
+      suppressHydrationWarning
       aria-label={`${numberLabel} country: ${current?.name ?? value} (${dial})`}
       aria-haspopup="dialog"
       aria-expanded={open}
@@ -188,10 +192,10 @@ export function PhoneField({
   const caret = useRef<number | null>(null);
   const placeholder = useMemo(() => phoneExample(country), [country]);
   // Checked once the field is left, never mid-number (lengths vary by country).
+  // The same check refuses the number on save (lib/creations.ts).
   const [editing, setEditing] = useState(false);
-  const wrong = !editing && value.trim() !== "" && !isRealPhone(value, country);
+  const problem = editing ? null : phoneProblem(value, country);
   const problemId = `${id}-problem`;
-  const countryName = allCountries().find((option) => option.code === country)?.name ?? country;
 
   useLayoutEffect(() => {
     const input = inputRef.current;
@@ -203,7 +207,12 @@ export function PhoneField({
   function apply(raw: string, at: number) {
     const typed = typePhone(raw, at, country);
     caret.current = typed.caret;
-    onChange(typed.country === country ? { value: typed.value } : typed);
+    // Only the row's own fields: the caret stays out of the draft.
+    onChange(
+      typed.country === country
+        ? { value: typed.value }
+        : { value: typed.value, country: typed.country },
+    );
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -238,8 +247,8 @@ export function PhoneField({
           maxLength={maxLength}
           placeholder={placeholder}
           autoComplete={autoComplete}
-          aria-invalid={wrong || undefined}
-          aria-describedby={wrong ? problemId : undefined}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? problemId : undefined}
           onChange={(event) =>
             apply(event.target.value, event.target.selectionStart ?? event.target.value.length)
           }
@@ -250,9 +259,7 @@ export function PhoneField({
         />
       </div>
       <p id={problemId} className="text-xs text-destructive" aria-live="polite">
-        {wrong
-          ? `That isn't a full ${countryName} number. If it's from another country, pick its flag.`
-          : ""}
+        {problem ?? ""}
       </p>
     </div>
   );

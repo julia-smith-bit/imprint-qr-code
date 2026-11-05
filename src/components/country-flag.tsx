@@ -1,25 +1,14 @@
+import { countryName } from "@/lib/country-names";
 import { cn } from "@/lib/utils";
 
 /**
  * Country flags, for the studio's phone country picker and the badge on a
  * contact page's numbers. The SVGs come from country-flag-icons (MIT) and are
- * served from /flags (scripts/copy-flag-icons.mjs): nothing loads from a third
+ * served from /flags (copied at build time): nothing loads from a third
  * party, and nothing here imports the phone library, so public pages stay light.
  */
 
 const CODE = /^[A-Z]{2}$/;
-
-let names: Intl.DisplayNames | null = null;
-
-/** "India" for "IN", in English like the rest of the app; the code itself if unknown. */
-export function countryName(code: string): string {
-  try {
-    names ??= new Intl.DisplayNames(["en"], { type: "region" });
-    return names.of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
 
 /** A 3:2 flag. Lazy by default: only the flags in view load. */
 export function CountryFlag({
@@ -40,6 +29,8 @@ export function CountryFlag({
       src={`/flags/${code}.svg`}
       alt=""
       title={title}
+      // The title is a country name from Intl, which the server and browser may word differently.
+      suppressHydrationWarning
       width={20}
       height={14}
       loading={lazy ? "lazy" : "eager"}

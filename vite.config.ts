@@ -9,6 +9,26 @@ import { nitro } from "nitro/vite";
 // @ts-expect-error JS plugin alongside the TS vite config
 import { appEnvPlugin } from "./scripts/app-env-plugin.mjs";
 import { isMigrationFile } from "./scripts/migration-plan.mjs";
+// @ts-expect-error JS module alongside the TS vite config
+import { copyStaticAssets } from "./scripts/static-assets.mjs";
+
+/**
+ * The emoji data and flags Identicuz serves itself (scripts/static-assets.mjs),
+ * copied into `public/` whenever Vite starts: in dev and in every build,
+ * however it's launched (npm, wrangler, a CI step), so no build ships without them.
+ */
+function staticAssetsPlugin(): Plugin {
+  let copied = false;
+  return {
+    name: "identicuz:static-assets",
+    config(userConfig, env) {
+      // `config` runs before Vite reads `public/`, once per Vite run.
+      if (copied || env.isPreview) return;
+      copyStaticAssets(userConfig.root ?? process.cwd());
+      copied = true;
+    },
+  };
+}
 
 /** The files `src/lib/db.ts` globs — same directory, same non-recursive scope. */
 function hasGlobbedMigrations(root: string): boolean {
@@ -156,6 +176,7 @@ export default defineConfig(({ command, isPreview }) => ({
   },
   resolve: { tsconfigPaths: true },
   plugins: [
+    staticAssetsPlugin(),
     pgliteBootstrapPlugin(),
     // Before tanstackStart so /auth/popup never falls through to the SPA.
     authPopupPlugin(),

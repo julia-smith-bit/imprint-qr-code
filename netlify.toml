@@ -6,7 +6,7 @@
   NODE_VERSION = "22"
   VITE_AUTH_ENABLED = "false"
 
-# The emoji picker's data (scripts/copy-emoji-data.mjs): cached a day, then
+# The emoji picker's data (scripts/static-assets.mjs): cached a day, then
 # rechecked by ETag.
 [[headers]]
   for = "/emoji/*"

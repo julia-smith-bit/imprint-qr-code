@@ -7,13 +7,14 @@ import {
   cleanPhoneCountry,
   eraseAcross,
   formatPhone,
-  isRealPhone,
+  phoneProblem,
   guessPhoneCountry,
   phoneExample,
   phoneField,
   switchPhoneCountry,
   typePhone,
 } from "./phone.ts";
+import { UNSERVED_COUNTRIES } from "./geo.ts";
 
 const show = (value: string, country?: Parameters<typeof formatPhone>[1]) =>
   formatPhone(value, country).display;
@@ -175,12 +176,51 @@ describe("typing a number", () => {
     assert.equal(typeOut("+919876543210", "US").country, "IN");
     assert.equal(typeOut("+15673456789", "IN").value, "+1 (567) 345-6789");
     assert.equal(typeOut("+15673456789", "IN").country, "US");
-    // Russia isn't served: +7 means Kazakhstan.
+    // Kazakhstan shares +7 with Russia: its own numbers switch the flag…
     assert.equal(typeOut("+77011234567", "US").country, "KZ");
+    // …a Moscow number never does: Russia isn't served, and it isn't Kazakh.
+    assert.equal(typeOut("+74951234567", "US").country, "US");
+    assert.equal(typeOut("+7", "US").country, "US");
   });
 
   it("drops letters and anything but a leading +", () => {
     assert.equal(typePhone("567-abc-345+6789", 16, "US").value, "(567) 345-6789");
+  });
+
+  it("ignores a label pasted before the number, keeping its +", () => {
+    const pasted = typePhone("Tel: +44 20 7946 0018", 21, "US");
+    assert.equal(pasted.value, "+44 20 7946 0018");
+    assert.equal(pasted.country, "GB");
+    assert.equal(typePhone("Mobile 567.345.6789", 19, "US").value, "(567) 345-6789");
+  });
+
+  it("keeps an extension in sight, never folded into the number", () => {
+    for (const pasted of ["567-345-6789 x12", "(567) 345-6789 ext. 12", "567 345 6789 #12"]) {
+      assert.equal(typePhone(pasted, pasted.length, "US").value, "(567) 345-6789 x12", pasted);
+    }
+    // Typed a character at a time, the extension's digits stay the extension's.
+    let state = { value: "", caret: 0, country: "US" as const };
+    for (const char of "5673456789 x12") {
+      const raw = state.value.slice(0, state.caret) + char + state.value.slice(state.caret);
+      state = typePhone(raw, state.caret + 1, state.country) as typeof state;
+    }
+    assert.equal(state.value, "(567) 345-6789 x12");
+    assert.equal(state.caret, state.value.length);
+    // Backspace past the x gives the plain number back.
+    assert.equal(typePhone("(567) 345-6789 ", 15, "US").value, "(567) 345-6789");
+    // An x before any digit isn't an extension.
+    assert.equal(typePhone("x", 1, "US").value, "");
+  });
+
+  it("says an extension can't be saved yet, with what to remove", () => {
+    assert.equal(
+      phoneProblem("(567) 345-6789 x12", "US"),
+      "Extensions can't be saved yet. Remove “x12” to save this number.",
+    );
+    assert.equal(
+      phoneProblem("(567) 345-6789 x", "US"),
+      "Extensions can't be saved yet. Remove the “x” to save this number.",
+    );
   });
 
   it("keeps the caret beside the same digit when a digit goes in the middle", () => {
@@ -275,18 +315,56 @@ describe("searching the country picker", () => {
 });
 
 describe("checking a field's number", () => {
-  it("knows a real number for its country from one typed under the wrong flag", () => {
-    assert.equal(isRealPhone("(567) 345-6789", "US"), true);
-    assert.equal(isRealPhone("98765 43210", "IN"), true);
-    assert.equal(isRealPhone("+44 20 7946 0018", "US"), true);
+  it("finds nothing wrong with a real number for its country", () => {
+    assert.equal(phoneProblem("(567) 345-6789", "US"), null);
+    assert.equal(phoneProblem("98765 43210", "IN"), null);
+    assert.equal(phoneProblem("+44 20 7946 0018", "US"), null);
+    assert.equal(phoneProblem("+7 701 123 4567", "US"), null); // Kazakhstan
+    assert.equal(phoneProblem("", "US"), null);
+  });
+
+  it("names exactly what's wrong", () => {
+    // The right length, but no such area code: the number from the bug report.
+    assert.equal(
+      phoneProblem("(955) 678-3456", "US"),
+      "Area code 955 isn't in use. Check the number, or pick another country.",
+    );
     // An Indian mobile typed while the US was picked looks like (987) 654-3210.
-    assert.equal(isRealPhone("(987) 654-3210", "US"), false);
-    assert.equal(isRealPhone("(567) 345", "US"), false);
-    assert.equal(isRealPhone("", "US"), false);
+    assert.equal(
+      phoneProblem("(987) 654-3210", "US"),
+      "Area code 987 isn't in use. Check the number, or pick another country.",
+    );
+    assert.equal(phoneProblem("(567) 345", "US"), "Too short for a number in the United States.");
+    assert.equal(phoneProblem("567 345 6789 0123", "US"), "Too long for a number in the United States.");
+    assert.equal(phoneProblem("+44 20", "US"), "Too short for a number in the United Kingdom.");
+    assert.equal(phoneProblem("98765", "IN"), "Too short for a number in India.");
+    assert.equal(
+      phoneProblem("020 7946", "GB"),
+      "That isn't a number in use in the United Kingdom. Check the number, or pick another country.",
+    );
+    assert.equal(
+      phoneProblem("+99 123", "US"),
+      "There's no country with that code. Check the digits after the +.",
+    );
+    assert.equal(phoneProblem("+7 495 123-45-67", "US"), "Numbers from Russia can't be added.");
+  });
+
+  it("uses the same unserved countries as sign-up", () => {
+    for (const code of UNSERVED_COUNTRIES) {
+      assert.equal(PHONE_COUNTRIES.includes(code as never), false, code);
+    }
   });
 
   it("shows placeholders the way people type them at home", () => {
     assert.equal(phoneExample("IN"), "81234 56789");
     assert.equal(phoneExample("DE"), "01512 3456789");
+  });
+});
+
+describe("an unserved country's numbers", () => {
+  it("are never filed under a country that shares their code", () => {
+    // +7 is Russia and Kazakhstan: a Moscow number gets no country, not Kazakhstan.
+    assert.equal(formatPhone("+7 495 123-45-67").country, null);
+    assert.equal(formatPhone("+7 701 123 4567").country, "KZ");
   });
 });

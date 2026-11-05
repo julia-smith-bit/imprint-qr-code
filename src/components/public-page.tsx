@@ -12,7 +12,8 @@ import {
   Rows3,
   UserRoundPlus,
 } from "lucide-react";
-import { FlagBadge, countryName } from "@/components/country-flag";
+import { FlagBadge } from "@/components/country-flag";
+import { countryName } from "@/lib/country-names";
 import { CroppedImage, exactAreaStyle } from "@/components/cropped-image";
 import { PageBar } from "@/components/page-corner-bar";
 import { ThemeScope } from "@/components/page-theme";
@@ -952,7 +953,10 @@ function BentoTile({
             )}
           >
             {detail}
-            {note ? <span className="sr-only">{`, ${note}`}</span> : null}
+            {note ? (
+              // A country name from Intl: the server and browser may word it differently.
+              <span className="sr-only" suppressHydrationWarning>{`, ${note}`}</span>
+            ) : null}
           </span>
         </span>
       </a>
@@ -978,7 +982,10 @@ function BentoTile({
           )}
         >
           {detail}
-          {note ? <span className="sr-only">{`, ${note}`}</span> : null}
+          {note ? (
+              // A country name from Intl: the server and browser may word it differently.
+              <span className="sr-only" suppressHydrationWarning>{`, ${note}`}</span>
+            ) : null}
         </span>
       </span>
       {shape === "full" && target.external ? (
@@ -1540,7 +1547,10 @@ function ContactRow({
           )}
         >
           {value}
-          {badge ? <span className="sr-only">{`, ${countryName(badge)}`}</span> : null}
+          {badge ? (
+            // A country name from Intl: the server and browser may word it differently.
+            <span className="sr-only" suppressHydrationWarning>{`, ${countryName(badge)}`}</span>
+          ) : null}
         </span>
       </span>
       {external ? (

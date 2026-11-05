@@ -2,8 +2,18 @@ import { EMAIL_PATTERN, URL_MAX, normalizeLinkUrl } from "./addresses.ts";
 import { sanitizeCrop, sanitizeRatio, type ImageCrop } from "./crop.ts";
 import { FREE_ENTITLEMENTS, type Entitlements } from "./entitlements.ts";
 import { isImageId } from "./images.ts";
-import { cleanPhoneCountry, formatPhone, type CountryCode } from "./phone.ts";
-import { isCreationId, isPageLayout, linkHost, mapsUrl, visibleItems } from "./page-view.ts";
+import { cleanPhoneCountry, formatPhone, phoneProblem, type CountryCode } from "./phone.ts";
+import {
+  CREATION_ID_LENGTH,
+  ID_ALPHABET,
+  ITEM_ID_LENGTH,
+  isCreationId,
+  isItemId,
+  isPageLayout,
+  linkHost,
+  mapsUrl,
+  visibleItems,
+} from "./page-view.ts";
 import { clipGraphemes, normalizeText } from "./text.ts";
 import type { VCardPayload } from "./qr.ts";
 import {
@@ -16,7 +26,16 @@ import {
 
 export { EMAIL_PATTERN, URL_MAX, normalizeLinkUrl };
 // Kept here for the studio and the server; public pages import them from page-view.ts.
-export { isCreationId, isPageLayout, linkHost, mapsUrl, visibleItems };
+export {
+  CREATION_ID_LENGTH,
+  ITEM_ID_LENGTH,
+  isCreationId,
+  isItemId,
+  isPageLayout,
+  linkHost,
+  mapsUrl,
+  visibleItems,
+};
 
 /**
  * Creations are the public pages a QR can open: a page of links (/l/<id>) or
@@ -34,9 +53,6 @@ export const NAME_MAX = 80;
 export const ORG_MAX = 80;
 export const PHONE_MAX = 32;
 export const EMAIL_MAX = 120;
-export const CREATION_ID_LENGTH = 16;
-/** Items on a page (links, headers, text, social profiles) are named by 8 characters. */
-export const ITEM_ID_LENGTH = 8;
 
 /** Upload sizes: data-URL characters, enforced again on the server. */
 export const LOGO_UPLOAD = { max: 512, maxChars: 260_000 } as const;
@@ -103,8 +119,8 @@ export type ContactPhone = {
   value: string;
   /** The number to dial, E.164 ("+15673456789"); absent when it couldn't be read. */
   tel?: string;
-  /** The country it belongs to (ISO 3166, "IN"): its flag in the studio. */
-  country: CountryCode;
+  /** The country it belongs to (ISO 3166, "IN"), for its flag; absent when unknown. */
+  country?: CountryCode;
 };
 export type ContactEmail = { label: EmailLabel; value: string };
 /**
@@ -169,12 +185,6 @@ export type LinkDraft = {
 
 export type ItemDraft = LinkDraft | { type: "header" | "text"; id?: string; text: string };
 
-const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
-const ITEM_ID = /^[a-z0-9]{8}$/;
-
-export function isItemId(value: unknown): value is string {
-  return typeof value === "string" && ITEM_ID.test(value);
-}
 
 export function randomId(length: number): string {
   const bytes = new Uint8Array(length);
@@ -394,6 +404,25 @@ export function linksTargets(data: LinksData): PageTarget[] {
 }
 
 const PHONE = /^[0-9+()./\-\s]{3,}$/;
+
+/** E.164: "+" and up to 15 digits, never starting with 0. */
+const E164 = /^\+[1-9]\d{6,14}$/;
+
+/**
+ * A stored number's dialable form and country, when it was saved with both
+ * (sanitizeContact worked them out then): read back without parsing again.
+ * Read mode only: anything sent in to be saved is always worked out afresh.
+ */
+function savedPhone(
+  row: { tel?: unknown; country?: unknown } | undefined,
+): { tel: string; country: CountryCode } | null {
+  const tel = row?.tel;
+  const country = row?.country;
+  if (typeof tel !== "string" || !E164.test(tel)) return null;
+  if (typeof country !== "string" || cleanPhoneCountry(country) !== country) return null;
+  return { tel, country: country as CountryCode };
+}
+
 export const PRONOUNS_MAX = 40;
 export const JOB_TITLE_MAX = 80;
 export const NOTE_MAX = 240;
@@ -421,7 +450,7 @@ export type ContactInput = Partial<
   >
 > & {
   /** Each number's country, for numbers without "+"; `tel` sent in is ignored (worked out). */
-  phones?: readonly { label?: unknown; value?: unknown; country?: unknown }[];
+  phones?: readonly { label?: unknown; value?: unknown; country?: unknown; tel?: unknown }[];
   /** The one country for every number, as pages briefly stored it. */
   phoneCountry?: unknown;
   emails?: readonly { label?: unknown; value?: unknown }[];
@@ -478,21 +507,27 @@ export function sanitizeContact(input: ContactInput, options: SanitizeOptions = 
   // Pages saved before the lists: one phone, one email.
   const phoneRows = Array.isArray(input.phones)
     ? input.phones
-    : [{ label: "mobile", value: input.phone ?? "", country: undefined }];
+    : [{ label: "mobile", value: input.phone ?? "", country: undefined, tel: undefined }];
   const emailRows = Array.isArray(input.emails)
     ? input.emails
     : [{ label: "work", value: input.email ?? "" }];
 
-  // Numbers are written the same way on every save (the studio or an agent)
-  // and every read (pages saved before): lib/phone.ts.
+  // Numbers are written the same way on every save, by the studio or an
+  // agent (lib/phone.ts), and a number nobody could call is refused with the
+  // reason. A saved number is read back as it was saved; only pages saved
+  // before numbers had a dialable form are formatted again on read.
   const phones: ContactPhone[] = [];
   for (const row of phoneRows) {
+    const text = cleanLabel(String(row?.value ?? ""));
+    if (!text) continue;
     const given = cleanPhoneCountry(row?.country ?? input.phoneCountry);
-    const formatted = formatPhone(cleanLabel(String(row?.value ?? "")), given);
-    const { display: value, tel } = formatted;
-    const country = formatted.country ?? given;
-    if (!value) continue;
-    if (value.length > PHONE_MAX || !PHONE.test(value)) {
+    if (!reading) {
+      // Why it can't be saved, in words ("Area code 955 isn't in use",
+      // "Extensions can't be saved yet"), before the general shape rule below.
+      const problem = phoneProblem(text, given);
+      if (problem) return fail(problem);
+    }
+    if (text.length > PHONE_MAX || !PHONE.test(text)) {
       if (reading) continue;
       return fail("Use digits, spaces, and + ( ) - for the phone.");
     }
@@ -500,7 +535,14 @@ export function sanitizeContact(input: ContactInput, options: SanitizeOptions = 
       if (reading) continue;
       return fail(`Use at most ${entitlements.maxPhones} phone numbers.`);
     }
-    phones.push({ label: oneOf(PHONE_LABELS, row?.label, "mobile"), value, ...(tel ? { tel } : {}), country });
+    const label = oneOf(PHONE_LABELS, row?.label, "mobile");
+    const saved = reading ? savedPhone(row) : null;
+    if (saved) {
+      phones.push({ label, value: text, ...saved });
+      continue;
+    }
+    const { display, tel, country } = formatPhone(text, given);
+    phones.push({ label, value: display, ...(tel ? { tel } : {}), ...(country ? { country } : {}) });
   }
 
   const emails: ContactEmail[] = [];

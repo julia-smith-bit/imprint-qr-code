@@ -36,7 +36,22 @@ export function isPageLayout(value: unknown): value is PageLayout {
   return value === "simple" || value === "visual" || value === "bento";
 }
 
-/** A page id, as /l/<id> and /c/<id> use (16 lowercase letters and digits). */
+// ---------- ids: the one place their shape is defined (creations.ts makes them)
+
+/** The characters ids are made of. */
+export const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+/** A page's id, as /l/<id> and /c/<id> use. */
+export const CREATION_ID_LENGTH = 16;
+/** Items on a page (links, headers, text, social profiles) are named by 8 characters. */
+export const ITEM_ID_LENGTH = 8;
+
+const CREATION_ID = new RegExp(`^[a-z0-9]{${CREATION_ID_LENGTH}}$`);
+const ITEM_ID = new RegExp(`^[a-z0-9]{${ITEM_ID_LENGTH}}$`);
+
 export function isCreationId(value: unknown): value is string {
-  return typeof value === "string" && /^[a-z0-9]{16}$/.test(value);
+  return typeof value === "string" && CREATION_ID.test(value);
+}
+
+export function isItemId(value: unknown): value is string {
+  return typeof value === "string" && ITEM_ID.test(value);
 }

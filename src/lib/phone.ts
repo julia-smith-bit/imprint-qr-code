@@ -26,26 +26,29 @@ import {
   getExampleNumber,
   isSupportedCountry,
   parsePhoneNumberFromString,
+  validatePhoneNumberLength,
   type CountryCode,
 } from "libphonenumber-js";
 import metadata from "libphonenumber-js/metadata.min.json";
 import examples from "libphonenumber-js/mobile/examples";
+import { countryName, inCountry } from "./country-names.ts";
+import { UNSERVED_COUNTRIES } from "./geo.ts";
 
 export type { CountryCode };
 
 /** Numbers are read as this country's when nothing else says. */
 export const DEFAULT_PHONE_COUNTRY: CountryCode = "US";
 
-/** Countries the app doesn't serve: not offered, and not accepted as a number's country. */
-const UNSERVED: ReadonlySet<string> = new Set(["RU"]);
-
-/** Every country a number can be read in. */
+/**
+ * Every country a number can be read in: not the ones the app doesn't serve
+ * (lib/geo.ts, the one list sign-up and the firewall follow too).
+ */
 export const PHONE_COUNTRIES: readonly CountryCode[] = getCountries().filter(
-  (country) => !UNSERVED.has(country),
+  (country) => !UNSERVED_COUNTRIES.has(country),
 );
 
 function served(code: string): code is CountryCode {
-  return isSupportedCountry(code) && !UNSERVED.has(code);
+  return isSupportedCountry(code) && !UNSERVED_COUNTRIES.has(code);
 }
 
 /** A number's country from untrusted input, or the default. */
@@ -61,11 +64,27 @@ export function callingCode(country: CountryCode): string {
 
 /**
  * The country a calling code mostly means ("44" → GB, not Jersey; "1" → US),
- * as the data lists it first.
+ * as the data lists it first. Null when that country isn't served: "+7" is
+ * mostly Russia, and a Russian number must never pass for a Kazakh one.
  */
 function mainCountry(code: string): CountryCode | null {
-  const countries = (metadata.country_calling_codes as Record<string, string[]>)[code] ?? [];
-  return countries.find(served) ?? null;
+  const first = (metadata.country_calling_codes as Record<string, string[]>)[code]?.[0];
+  return first && served(first) ? first : null;
+}
+
+/**
+ * The served country a parsed number belongs to: its own when the data says
+ * (null for an unserved one), else the picked country when the code matches,
+ * else the code's main country.
+ */
+function ownerOf(
+  parsed: { country?: CountryCode; countryCallingCode: string },
+  picked: CountryCode,
+): CountryCode | null {
+  if (parsed.country) return served(parsed.country) ? parsed.country : null;
+  return getCountryCallingCode(picked) === parsed.countryCallingCode
+    ? picked
+    : mainCountry(parsed.countryCallingCode);
 }
 
 /**
@@ -84,12 +103,7 @@ export function formatPhone(value: string, country: CountryCode = DEFAULT_PHONE_
   const parsed = parsePhoneNumberFromString(trimmed, country);
   if (!parsed || !parsed.isValid()) return unchanged;
   const tel = parsed.number;
-  const owner =
-    parsed.country && served(parsed.country)
-      ? parsed.country
-      : getCountryCallingCode(country) === parsed.countryCallingCode
-        ? country
-        : mainCountry(parsed.countryCallingCode);
+  const owner = ownerOf(parsed, country);
   if (parsed.countryCallingCode === "1") {
     // "+1 …" or the long-distance "1 …": the country code was written, so it stays.
     const digits = trimmed.replace(/\D/g, "");
@@ -105,9 +119,26 @@ export function formatPhone(value: string, country: CountryCode = DEFAULT_PHONE_
 /** What a phone field holds after a keystroke: the text, where the caret goes, the country. */
 export type TypedPhone = { value: string; caret: number; country: CountryCode };
 
-/** The characters that make a number: digits, and a "+" at the very start. */
+/**
+ * The characters that make a number: digits, and a "+" before them. Text
+ * before the number ("Tel: +44 …", pasted from a card) is ignored, so its
+ * "+" still counts.
+ */
 function significant(text: string): string {
-  return (text.trimStart().startsWith("+") ? "+" : "") + text.replace(/\D/g, "");
+  const start = text.search(/[+\d]/);
+  if (start < 0) return "";
+  const number = text.slice(start);
+  return (number.startsWith("+") ? "+" : "") + number.replace(/\D/g, "");
+}
+
+/** "… x12", "… ext. 12", "… #12": an extension after a number. */
+const EXTENSION = /\s*(?:ext(?:ension)?\.?|x|#)\s*(\d*)\s*$/i;
+
+/** The number and, when one follows it, its extension's digits ("" while it's being typed). */
+function splitExtension(raw: string): { number: string; extension: string | null } {
+  const match = EXTENSION.exec(raw);
+  if (!match || !/\d/.test(raw.slice(0, match.index))) return { number: raw, extension: null };
+  return { number: raw.slice(0, match.index), extension: match[1] ?? "" };
 }
 
 /** Just after the `count`-th digit (or "+") in a formatted value. */
@@ -128,10 +159,15 @@ function caretAfter(value: string, count: number): number {
  * writes it, with the caret kept beside the same digit. Typing "+" and a
  * code switches the country ("+44 …" → the UK); North American numbers keep
  * the US form after their "+1".
+ *
+ * An extension stays in sight as " x12", never folded into the number's
+ * digits; `phoneProblem` then says it can't be saved yet, so nothing is lost
+ * without the person knowing.
  */
 export function typePhone(raw: string, caret: number, country: CountryCode): TypedPhone {
-  const clean = significant(raw);
-  const before = significant(raw.slice(0, caret)).length;
+  const { number, extension } = splitExtension(raw);
+  const clean = significant(number);
+  const before = significant(number.slice(0, caret)).length;
   let value: string;
   let next = country;
   if (clean.startsWith("+")) {
@@ -139,20 +175,22 @@ export function typePhone(raw: string, caret: number, country: CountryCode): Typ
     value = typing.input(clean);
     const code = typing.getCallingCode();
     if (code) {
-      const found = typing.getCountry();
-      next =
-        found && served(found)
-          ? found
-          : getCountryCallingCode(country) === code
-            ? country
-            : (mainCountry(code) ?? country);
+      // An unserved country's number (+7 495 …, Moscow) leaves the flag as it is.
+      next = ownerOf({ country: typing.getCountry(), countryCallingCode: code }, country) ?? country;
     }
     if (code === "1") value = `+1 ${new AsYouType("US").input(clean.slice(2))}`.trimEnd();
   } else {
     value = new AsYouType(country).input(clean);
   }
-  const caretAt = before >= clean.length ? value.length : caretAfter(value, before);
-  return { value, caret: caretAt, country: next };
+  const full = extension === null ? value : `${value} x${extension}`;
+  // In the extension: its end. After the number's last digit: the number's end.
+  const caretAt =
+    caret > number.length
+      ? full.length
+      : before >= clean.length
+        ? value.length
+        : caretAfter(value, before);
+  return { value: full, caret: caretAt, country: next };
 }
 
 /**
@@ -231,14 +269,44 @@ export function phoneExample(country: CountryCode): string {
 }
 
 /**
- * Whether a field's number is a real one for its country (or for the code
- * it starts with). The studio says so once the field is left, so a number
- * typed under the wrong flag ("98765 43210" with the US picked) is caught
- * before it's saved.
+ * Why a number can't be saved, worded for the person typing it, or null when
+ * it's a real number for its country (or for the code it starts with). The
+ * studio shows it once the field is left; saving refuses the number with it,
+ * so a number nobody can call never reaches a page.
  */
-export function isRealPhone(value: string, country: CountryCode): boolean {
+export function phoneProblem(value: string, country: CountryCode): string | null {
   const trimmed = value.trim();
-  return Boolean(trimmed) && Boolean(parsePhoneNumberFromString(trimmed, country)?.isValid());
+  if (!trimmed) return null;
+  const { extension } = splitExtension(trimmed);
+  if (extension !== null) {
+    return extension
+      ? `Extensions can't be saved yet. Remove “x${extension}” to save this number.`
+      : "Extensions can't be saved yet. Remove the “x” to save this number.";
+  }
+  const parsed = parsePhoneNumberFromString(trimmed, country);
+  if (parsed?.country && !served(parsed.country)) {
+    return `Numbers from ${countryName(parsed.country)} can't be added.`;
+  }
+  if (parsed?.isValid()) return null;
+  const owner = (parsed && ownerOf(parsed, country)) ?? country;
+  switch (validatePhoneNumberLength(trimmed, country)) {
+    case "NOT_A_NUMBER":
+      return "Enter a phone number.";
+    case "INVALID_COUNTRY":
+      return "There's no country with that code. Check the digits after the +.";
+    case "TOO_SHORT":
+      return `Too short for a number ${inCountry(owner)}.`;
+    case "TOO_LONG":
+      return `Too long for a number ${inCountry(owner)}.`;
+    case "INVALID_LENGTH":
+      return `That's not the right length for a number ${inCountry(owner)}.`;
+  }
+  // The right length, but not a number in use: mostly an area code that doesn't exist.
+  if (parsed?.countryCallingCode === "1") {
+    const area = parsed.nationalNumber.slice(0, 3);
+    return `Area code ${area} isn't in use. Check the number, or pick another country.`;
+  }
+  return `That isn't a number in use ${inCountry(owner)}. Check the number, or pick another country.`;
 }
 
 /**

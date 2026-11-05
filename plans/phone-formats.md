@@ -7,15 +7,24 @@ Status: done for every country the app serves (244; Russia is excluded). The cod
 - **Each phone number has its own country,** shown as a flag and dial code just before the field, for example 🇮🇳 `+91`.
   - Clicking it opens a searchable list: a popover with a mouse, a bottom sheet on phones and touch screens.
   - Search by name ("ind", "guinea"), country code ("IN") or dial code ("91", "+91"). Names starting with the search come first; letters scattered through a name ("indi" in "Iceland") don't match.
-  - Flags are small SVGs from **country-flag-icons** (MIT, the same author as libphonenumber-js), copied into `public/flags/` before `dev` and `build` by `scripts/copy-flag-icons.mjs`, like the emoji data. Nothing loads from a third party, and only the flags in view load. Emoji flags weren't used: Windows doesn't draw them.
+  - Flags are small SVGs from **country-flag-icons** (MIT, the same author as libphonenumber-js), copied into `public/flags/` with the emoji data by `scripts/static-assets.mjs`, which Vite runs whenever it starts (`vite dev`, `vite build`), so any build has them. Nothing loads from a third party, and only the flags in view load. Emoji flags weren't used: Windows doesn't draw them.
 - **The number formats while it's typed,** the way its country writes numbers at home: `(567) 345-6789`, `020 7946 0018`, `98765 43210`, `090-1234-5678`.
   - The cursor stays beside the same digit as brackets, spaces and dashes appear.
   - Backspace on a bracket, space or dash removes the digit beyond it rather than getting stuck.
-  - Letters are dropped; a `+` counts only at the start.
+  - Letters are dropped; a `+` counts only at the start. A label pasted before the number ("Tel: +44 …") is ignored, keeping its `+`.
+  - An extension ("x12", "ext. 12", "#12") stays in sight as ` x12`, never folded into the number's digits. Extensions can't be saved yet, and the field says what to remove.
 - **Typing `+` and a code switches the flag** (`+44…` → the United Kingdom, `+91…` → India). North American numbers keep the US form after their code: `+1 (567) 345-6789`.
 - **The placeholder** is that country's own example, the way people type it there: `(201) 555-0123`, `81234 56789`, `07400 123456`.
 - **Picking another flag** reads the field's digits again in that country. A number written with `+` keeps its digits and drops the old code.
-- **Once you leave the field,** a number that isn't a real one for its country gets a note: "That isn't a full United States number. If it's from another country, pick its flag." This catches the old India clash: `98765 43210` typed while the US was picked formats like `(987) 654-3210` while typing, but 987 isn't a real area code, so the note asks for the right flag before the page is saved.
+- **Once you leave the field,** a number that can't be saved says exactly why (`phoneProblem` in `src/lib/phone.ts`):
+  - "Too short for a number in the United States." / "Too long for a number in India."
+  - "Area code 955 isn't in use. Check the number, or pick another country." (the right length, but no such area code)
+  - "That isn't a number in use in the United Kingdom. Check the number, or pick another country."
+  - "There's no country with that code. Check the digits after the +."
+  - "Numbers from Russia can't be added." (Russia isn't served; its numbers are never filed under Kazakhstan, which shares +7)
+  - "Extensions can't be saved yet. Remove “x12” to save this number."
+- **Saving refuses such a number with the same words,** in the studio and for agents writing pages: a number nobody can call never reaches a page. This settles the old India clash: `98765 43210` typed while the US was picked formats like `(987) 654-3210` while typing, but 987 isn't an area code in use, so the page can't be saved until the right flag is picked.
+- **New area codes** reach the app through Dependabot's weekly `phone-data` update of libphonenumber-js (`.github/dependabot.yml`), so a real new number is rarely refused for long.
 - **New numbers start** in the country of the numbers above them, or the creator's own country, guessed from the browser's languages (`en-IN` → India, else the US).
 - **On phones,** a number's row puts its type and Remove on the first line and the flag and number on a full-width second line.
 
@@ -26,11 +35,13 @@ Status: done for every country the app serves (244; Russia is excluded). The cod
 - **Each number shows its country's flag** as a small badge on the corner of its phone icon, in list rows and bento tiles alike. Numbers from different countries are told apart at a glance.
   - Hovering the flag shows the country's name, and screen readers hear it after the number ("+91 98765 43210, India").
   - The badge is `FlagBadge` in `src/components/country-flag.tsx`, shared with the studio's picker. It uses only the browser's own `Intl` for names, so public pages still load none of the phone library (about 0.4 KB more on a public page).
-- **A number that can't exist is left as written.**
+- **Older pages' numbers that can't be read** (saved before these checks) are shown as written, without a flag or a dialable form.
 - **Each number keeps its E.164 form** (`tel`, `+919876543210`), which call buttons and "Save contact" use, so they dial from any country.
   - The server always works out `tel` and the number's country from the number. A `tel` sent in is ignored, and a `+44` number filed under India is stored as the UK's.
 
-All of it runs in `sanitizeContact` on every save (the studio or an agent) and every read. Older pages, with no country per number, read their numbers as US ones; the single page-wide country pages briefly stored is still read.
+All of it runs in `sanitizeContact` on every save (the studio or an agent). On read, a number saved with its dialable form and country is shown exactly as saved, without parsing it again; only older pages' numbers (no dialable form yet) are worked out on read, as US numbers unless they carry a code. The single page-wide country pages briefly stored is still read.
+
+Country names (the flag's hover title and what screen readers hear) come from the platform's `Intl` data, which a server and a browser may word differently ("Türkiye" / "Turkey"). Either is right, so those few spots allow the difference instead of warning about it on hydration.
 
 ## Size
 

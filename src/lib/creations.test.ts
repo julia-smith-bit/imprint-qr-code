@@ -310,7 +310,7 @@ describe("sanitizeContact", () => {
     assert.equal(sanitizeContact({ name: "Ada", website: "javascript:x" }).state, "invalid");
     const ok = sanitizeContact({
       name: " Ada  Lovelace ",
-      phone: "+1 (555) 010-0100",
+      phone: "+1 (416) 555-0100",
       email: "ada@example.com",
       website: "example.com",
     });
@@ -363,12 +363,12 @@ describe("sanitizeContact", () => {
       { label: "mobile", value: "+91 98765 43210", tel: "+919876543210", country: "IN" },
       { label: "work", value: "(567) 345-6789", tel: "+15673456789", country: "US" },
     ]);
-    // With the US picked it can't be a real number: kept as written, never (987) 654-3210.
+    // With the US picked it can't be a real number: refused with the reason,
+    // never published as (987) 654-3210.
     const us = sanitizeContact({ name: "Asha", phones: [{ label: "mobile", value: "98765 43210" }] });
-    assert.deepEqual(us.state === "ready" && us.data.phones[0], {
-      label: "mobile",
-      value: "98765 43210",
-      country: "US",
+    assert.deepEqual(us, {
+      state: "invalid",
+      error: "Area code 987 isn't in use. Check the number, or pick another country.",
     });
     // The one page-wide country pages briefly stored still reads.
     const brief = sanitizeContact({ name: "Asha", phoneCountry: "IN", phones: [{ label: "mobile", value: "98765 43210" }] });
@@ -391,6 +391,59 @@ describe("sanitizeContact", () => {
     assert.equal(sent.data.phones[0]?.tel, "+15673456789");
     assert.equal(sent.data.phones[1]?.country, "GB");
     assert.equal(sent.data.phones[2]?.country, "US");
+    // A Russian number is refused, never filed as a Kazakh one.
+    assert.deepEqual(
+      sanitizeContact({ name: "Ada", phones: [{ label: "work", value: "+7 495 123-45-67" }] }),
+      { state: "invalid", error: "Numbers from Russia can't be added." },
+    );
+  });
+
+  it("refuses a number nobody could call, saying why", () => {
+    const save = (value: string, country = "US") =>
+      sanitizeContact({ name: "Ada", phones: [{ label: "mobile", value, country }] });
+    assert.deepEqual(save("(955) 678-3456"), {
+      state: "invalid",
+      error: "Area code 955 isn't in use. Check the number, or pick another country.",
+    });
+    assert.deepEqual(save("(567) 345"), {
+      state: "invalid",
+      error: "Too short for a number in the United States.",
+    });
+    assert.deepEqual(save("567 345 6789 0123"), {
+      state: "invalid",
+      error: "Too long for a number in the United States.",
+    });
+    assert.deepEqual(save("020 7946", "GB"), {
+      state: "invalid",
+      error: "That isn't a number in use in the United Kingdom. Check the number, or pick another country.",
+    });
+    assert.deepEqual(save("(567) 345-6789 x12"), {
+      state: "invalid",
+      error: "Extensions can't be saved yet. Remove “x12” to save this number.",
+    });
+    // A real number in the same shapes saves.
+    assert.equal(save("(567) 345-6789").state, "ready");
+  });
+
+  it("reads a saved number back as it was saved, without working it out again", () => {
+    // Saved with its dialable form and country: kept byte for byte, even in a
+    // shape the formatter wouldn't write today.
+    const saved = JSON.stringify({
+      name: "Ada",
+      phones: [{ label: "mobile", value: "(567)345-6789", tel: "+15673456789", country: "US" }],
+    });
+    assert.deepEqual(parseContactData(saved)?.phones, [
+      { label: "mobile", value: "(567)345-6789", tel: "+15673456789", country: "US" },
+    ]);
+    // A row whose stored parts don't hold up is worked out again.
+    const odd = JSON.stringify({
+      name: "Ada",
+      phones: [{ label: "mobile", value: "(567) 345-6789", tel: "not a number", country: "US" }],
+    });
+    assert.equal(parseContactData(odd)?.phones[0]?.tel, "+15673456789");
+    // An older page's Russian number gets no country (no flag), not Kazakhstan's.
+    const older = JSON.stringify({ name: "Ada", phones: [{ label: "work", value: "+7 495 123-45-67" }] });
+    assert.equal(parseContactData(older)?.phones[0]?.country, undefined);
   });
 });
 
@@ -405,7 +458,8 @@ describe("contact pages (lists, links, profiles)", () => {
     });
     const data = parseContactData(stored);
     assert.ok(data);
-    assert.deepEqual(data.phones, [{ label: "mobile", value: "+1 555 0100", country: "US" }]);
+    // Not a number in use, so no dialable form and no flag; kept as written on read.
+    assert.deepEqual(data.phones, [{ label: "mobile", value: "+1 555 0100" }]);
     assert.deepEqual(data.emails, [{ label: "work", value: "ada@example.com" }]);
     assert.equal(data.phone, "+1 555 0100");
     assert.equal(data.pronouns, "");
@@ -416,18 +470,18 @@ describe("contact pages (lists, links, profiles)", () => {
     const result = sanitizeContact({
       name: "Ada",
       phones: [
-        { label: "work", value: "+1 555 0101" },
-        { label: "mobile", value: "+1 555 0100" },
+        { label: "work", value: "+1 416 555 0101" },
+        { label: "mobile", value: "+1 416 555 0100" },
       ],
       emails: [{ label: "home", value: "ada@home.example" }],
     });
     assert.equal(result.state, "ready");
     if (result.state !== "ready") return;
-    assert.equal(result.data.phone, "+1 555 0101");
+    assert.equal(result.data.phone, "+1 (416) 555-0101");
     assert.equal(result.data.email, "ada@home.example");
     // A reader that only knows the single fields still gets the contact.
     const stored = JSON.parse(JSON.stringify(result.data));
-    assert.equal(stored.phone, "+1 555 0101");
+    assert.equal(stored.phone, "+1 (416) 555-0101");
   });
 
   it("checks each phone, email, extra link and profile, within the plan's limits", () => {
@@ -442,7 +496,7 @@ describe("contact pages (lists, links, profiles)", () => {
       "invalid",
     );
     const tooMany = Array.from({ length: FREE_ENTITLEMENTS.maxPhones + 1 }, (_, i) => ({
-      value: `+1 555 010${i}`,
+      value: `+1 416 555 010${i}`,
     }));
     assert.deepEqual(sanitizeContact({ name: "Ada", phones: tooMany }), {
       state: "invalid",
@@ -454,7 +508,7 @@ describe("contact pages (lists, links, profiles)", () => {
     const result = sanitizeContact({
       name: "Ada",
       address: "1 Main St\n\nCity\nRegion\nCountry",
-      phones: [{ label: "fax", value: "555 0100" }],
+      phones: [{ label: "fax", value: "416 555 0100" }],
     });
     assert.equal(result.state, "ready");
     if (result.state !== "ready") return;

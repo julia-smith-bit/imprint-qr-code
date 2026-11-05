@@ -231,7 +231,7 @@ export function contactPreview(input: {
     .map((row) => {
       const given = cleanPhoneCountry("country" in row ? row.country : undefined);
       const { display, tel, country } = formatPhone(cleanLabel(row.value), given);
-      return { label: row.label, value: display, ...(tel ? { tel } : {}), country: country ?? given };
+      return { label: row.label, value: display, ...(tel ? { tel } : {}), ...(country ? { country } : {}) };
     })
     .filter((row) => row.value)
     .slice(0, LIMITS.maxPhones);
