@@ -23,6 +23,9 @@ Status: done for every country the app serves (244; Russia is excluded). The cod
 
 - **North American numbers** (+1: the US, Canada, the Caribbean) show the US way: `(567) 345-6789`, or `+1 (567) 345-6789` when the `+1` was written.
 - **Every other number shows internationally,** for example `+91 98765 43210` or `+44 7400 123456`. A page is scanned anywhere, and the country code is what lets a visitor abroad call.
+- **Each number shows its country's flag** as a small badge on the corner of its phone icon, in list rows and bento tiles alike. Numbers from different countries are told apart at a glance.
+  - Hovering the flag shows the country's name, and screen readers hear it after the number ("+91 98765 43210, India").
+  - The badge is `FlagBadge` in `src/components/country-flag.tsx`, shared with the studio's picker. It uses only the browser's own `Intl` for names, so public pages still load none of the phone library (about 0.4 KB more on a public page).
 - **A number that can't exist is left as written.**
 - **Each number keeps its E.164 form** (`tel`, `+919876543210`), which call buttons and "Save contact" use, so they dial from any country.
   - The server always works out `tel` and the number's country from the number. A `tel` sent in is ignored, and a `+44` number filed under India is stored as the UK's.

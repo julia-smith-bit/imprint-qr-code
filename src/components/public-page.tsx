@@ -12,6 +12,7 @@ import {
   Rows3,
   UserRoundPlus,
 } from "lucide-react";
+import { FlagBadge, countryName } from "@/components/country-flag";
 import { CroppedImage, exactAreaStyle } from "@/components/cropped-image";
 import { PageBar } from "@/components/page-corner-bar";
 import { ThemeScope } from "@/components/page-theme";
@@ -851,16 +852,26 @@ function Monogram({ text }: { text: string }) {
 }
 
 /** An icon standing in for a picture (call, email, a website without a cover). */
-function TileIcon({ children, large = false }: { children: ReactNode; large?: boolean }) {
+function TileIcon({
+  children,
+  large = false,
+  badge,
+}: {
+  children: ReactNode;
+  large?: boolean;
+  /** On the circle's corner: a phone number's flag. */
+  badge?: ReactNode;
+}) {
   return (
     <span className="absolute inset-0 flex items-center justify-center" aria-hidden>
       <span
         className={cn(
-          "flex items-center justify-center rounded-full bg-background text-foreground shadow-border",
+          "relative flex items-center justify-center rounded-full bg-background text-foreground shadow-border",
           large ? "size-16 [&_svg]:size-7" : "size-10 [&_svg]:size-5",
         )}
       >
         {children}
+        {badge}
       </span>
     </span>
   );
@@ -902,11 +913,14 @@ function BentoTile({
   picture,
   multiline = false,
   wrapDetail = false,
+  note,
   ...target
 }: TileTarget & {
   shape: BentoShape;
   label: string;
   detail: string;
+  /** Read after the detail, not shown (a number's country, shown as its flag). */
+  note?: string;
   picture: ReactNode;
   /** Show every line of the detail (an address). */
   multiline?: boolean;
@@ -938,6 +952,7 @@ function BentoTile({
             )}
           >
             {detail}
+            {note ? <span className="sr-only">{`, ${note}`}</span> : null}
           </span>
         </span>
       </a>
@@ -963,6 +978,7 @@ function BentoTile({
           )}
         >
           {detail}
+          {note ? <span className="sr-only">{`, ${note}`}</span> : null}
         </span>
       </span>
       {shape === "full" && target.external ? (
@@ -1096,9 +1112,13 @@ function ContactBento({
           href={telHref(phone)}
           label={contactRowLabel("Call", phone.label, manyPhones)}
           detail={phone.value}
+          note={phone.country ? countryName(phone.country) : undefined}
           wrapDetail
           picture={
-            <TileIcon large={isBig(shape)}>
+            <TileIcon
+              large={isBig(shape)}
+              badge={phone.country ? <FlagBadge code={phone.country} ring="ring-background" /> : null}
+            >
               <Phone />
             </TileIcon>
           }
@@ -1412,6 +1432,7 @@ export function ContactDetails({
             key={`phone-${index}`}
             href={telHref(phone)}
             icon={<Phone className="size-4" aria-hidden />}
+            badge={phone.country}
             label={contactRowLabel("Call", phone.label, manyPhones)}
             value={phone.value}
             onOpen={() => onAction?.("call")}
@@ -1476,6 +1497,7 @@ export function ContactDetails({
 function ContactRow({
   href,
   icon,
+  badge,
   label,
   value,
   external = false,
@@ -1484,6 +1506,8 @@ function ContactRow({
 }: {
   href: string;
   icon: ReactNode;
+  /** A country code: its flag on the icon's corner, its name read after the value. */
+  badge?: string;
   label: string;
   value: string;
   external?: boolean;
@@ -1501,8 +1525,9 @@ function ContactRow({
       {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
       className={cn(cardLinkClass, "flex min-h-16 items-center gap-4 px-4 py-3")}
     >
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-well text-foreground">
+      <span className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-well text-foreground">
         {icon}
+        {badge ? <FlagBadge code={badge} ring="ring-card" /> : null}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-xs font-medium uppercase tracking-mark text-muted-foreground">
@@ -1515,6 +1540,7 @@ function ContactRow({
           )}
         >
           {value}
+          {badge ? <span className="sr-only">{`, ${countryName(badge)}`}</span> : null}
         </span>
       </span>
       {external ? (

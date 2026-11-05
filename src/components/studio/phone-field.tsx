@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Command } from "cmdk";
 import { Check, ChevronDown, Search } from "lucide-react";
+import { CountryFlag, countryName } from "@/components/country-flag";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Popover } from "@/components/ui/popover";
@@ -24,34 +25,12 @@ type CountryOption = { code: CountryCode; name: string; dial: string };
 let countryOptions: CountryOption[] | null = null;
 function allCountries(): CountryOption[] {
   if (countryOptions) return countryOptions;
-  const names = new Intl.DisplayNames(["en"], { type: "region" });
   countryOptions = PHONE_COUNTRIES.map((code) => ({
     code,
-    name: names.of(code) ?? code,
+    name: countryName(code),
     dial: callingCode(code),
   })).sort((a, b) => a.name.localeCompare(b.name, "en"));
   return countryOptions;
-}
-
-/**
- * A flag, served from /flags (scripts/copy-flag-icons.mjs). In the long list
- * each loads when it scrolls into view; the one on the button, right away.
- */
-function Flag({ code, lazy = true, className }: { code: CountryCode; lazy?: boolean; className?: string }) {
-  return (
-    <img
-      src={`/flags/${code}.svg`}
-      alt=""
-      width={20}
-      height={14}
-      loading={lazy ? "lazy" : "eager"}
-      decoding="async"
-      className={cn(
-        "h-3.5 w-5 shrink-0 rounded-[2px] object-cover shadow-[0_0_0_1px_rgb(0_0_0/0.1)]",
-        className,
-      )}
-    />
-  );
 }
 
 /** The searchable list: type a name, a code ("IN") or a dial code ("91", "+91"). */
@@ -97,7 +76,7 @@ function CountryList({
             onSelect={() => onPick(option.code)}
             className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-foreground data-[selected=true]:bg-well"
           >
-            <Flag code={option.code} />
+            <CountryFlag code={option.code} />
             <span className="min-w-0 flex-1 truncate">{option.name}</span>
             <span className="tabular-nums text-muted-foreground">{option.dial}</span>
             <Check
@@ -145,7 +124,7 @@ function CountryPicker({
         open && "bg-well",
       )}
     >
-      <Flag code={value} lazy={false} />
+      <CountryFlag code={value} lazy={false} />
       <span className="tabular-nums">{dial}</span>
       <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
     </button>
