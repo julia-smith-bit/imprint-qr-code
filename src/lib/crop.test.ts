@@ -106,6 +106,58 @@ describe("fitArea", () => {
   });
 });
 
+describe("fitArea for a banner (cover)", () => {
+  it("fills a wide screen with the photo instead of shrinking it between bands", () => {
+    // The reported case: a 3:2 photo, the area most of its height, a 1895×480 banner.
+    const crop = { x: 0, y: 0.1, w: 1, h: 0.75 };
+    const aspect = 1895 / 480;
+    // Shown whole, the area needs a view wider than the photo: blurred bands.
+    assert.ok(fitArea(aspect, 1.5, crop).width > 1);
+    // As a banner the photo spans the frame, and the area's top and bottom are trimmed.
+    const view = fitArea(aspect, 1.5, crop, true);
+    near(view.width, 1, "width");
+    near(view.left, 0, "left");
+    near((view.width * 1.5) / view.height, aspect, "frame shape");
+    near(view.top + view.height / 2, crop.y + crop.h / 2, "centred on the area");
+  });
+
+  it("never reaches past the photo, and shows the area whole whenever it fits", () => {
+    for (const ratio of [0.5, 1, 1.5, 16 / 9, 3]) {
+      for (const aspect of [0.75, 1.5, 3, 4, 5.3]) {
+        for (const crop of [
+          { x: 0, y: 0, w: 1, h: 1 },
+          { x: 0.3, y: 0.1, w: 0.2, h: 0.7 },
+          { x: 0, y: 0.6, w: 1, h: 0.4 },
+          { x: 0.7, y: 0.8, w: 0.3, h: 0.2 },
+        ]) {
+          const view = fitArea(aspect, ratio, crop, true);
+          const label = `ratio ${ratio}, frame ${aspect}, ${JSON.stringify(crop)}`;
+          assert.ok(view.left >= -0.001 && view.top >= -0.001, label);
+          assert.ok(view.left + view.width <= 1.001, label);
+          assert.ok(view.top + view.height <= 1.001, label);
+          near((view.width * ratio) / view.height, aspect, label);
+          const whole = fitArea(aspect, ratio, crop);
+          if (whole.width <= 1 && whole.height <= 1) assert.deepEqual(view, whole, label);
+        }
+      }
+    }
+  });
+
+  it("starts from an area that draws like the photo before any area was chosen", () => {
+    // The editor's first box is the cover area of the widest guide (a 1920 window,
+    // 4:1); moving it a hair must not change a narrower screen's banner.
+    const crop = coverArea(4, 1.5, 50, 50);
+    for (const aspect of [1.5, 2.25, 3, 4]) {
+      const view = fitArea(aspect, 1.5, crop, true);
+      const expected = coverArea(aspect, 1.5, 50, 50);
+      near(view.left, expected.x, `left at ${aspect}`);
+      near(view.top, expected.y, `top at ${aspect}`);
+      near(view.width, expected.w, `width at ${aspect}`);
+      near(view.height, expected.h, `height at ${aspect}`);
+    }
+  });
+});
+
 describe("coverArea", () => {
   it("is what object-fit: cover shows at a position", () => {
     assert.deepEqual(coverArea(3, 1.5, 50, 0), { x: 0, y: 0, w: 1, h: 0.5 });

@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
  * the area shows whole and the frame shows the photo around it (lib/crop.ts
  * `fitArea`; `.page-crop` in styles.css does the placing with container
  * units); where the photo runs out, a blurred copy of it fills the edge.
+ * `cover` (the page banner): the photo always fills the frame, trimming the
+ * area's edges in a frame much wider or taller than it, so nothing needs filling.
  * The frame is the nearest positioned ancestor, which must have a size.
  */
 export function CroppedImage({
@@ -18,6 +20,7 @@ export function CroppedImage({
   className,
   zoomClassName,
   fill = true,
+  cover = false,
   loading,
   fetchPriority,
 }: {
@@ -32,6 +35,8 @@ export function CroppedImage({
   zoomClassName?: string;
   /** A blurred copy of the photo where it doesn't reach the frame's edges. */
   fill?: boolean;
+  /** Always fill the frame with the photo (a full-width banner); no blurred copy. */
+  cover?: boolean;
   loading?: "lazy" | "eager";
   fetchPriority?: "high" | "low" | "auto";
 }) {
@@ -55,10 +60,14 @@ export function CroppedImage({
     "--r": ratio,
   } as CSSProperties;
   return (
-    <span className={cn("page-crop-frame", zoomClassName)} style={vars}>
+    <span
+      className={cn("page-crop-frame", zoomClassName)}
+      style={vars}
+      data-cover={cover ? "" : undefined}
+    >
       {/* Same address as the photo, so it loads when the photo does: an eager
           copy would fetch every lazy cover on the page at once. */}
-      {fill ? (
+      {fill && !cover ? (
         <img
           src={src}
           alt=""

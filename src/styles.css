@@ -22,8 +22,12 @@
 @import "@fontsource/ibm-plex-mono/latin-ext-400.css";
 
 @theme {
-  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
-  --font-display: "Instrument Serif", ui-serif, Georgia, "Times New Roman", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", serif;
+  --font-sans:
+    "IBM Plex Sans", ui-sans-serif, system-ui, "Apple Color Emoji", "Segoe UI Emoji",
+    "Noto Color Emoji", sans-serif;
+  --font-display:
+    "Instrument Serif", ui-serif, Georgia, "Times New Roman", "Apple Color Emoji", "Segoe UI Emoji",
+    "Noto Color Emoji", serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   --color-background: #f3efe8;
@@ -500,7 +504,8 @@
    the area fits whole and centred, the frame shows the photo around it, and
    where the photo runs out a blurred copy fills the edge. The frame is a size
    container; the inline --w --h (the area's share of the photo), --cx --cy
-   (its centre) and --r (the photo's width over height) place the image. */
+   (its centre) and --r (the photo's width over height) place the image.
+   [data-cover] (the page banner): the photo always fills the frame instead. */
 .page-crop-frame {
   position: absolute;
   inset: 0;
@@ -538,6 +543,15 @@
     50cqh - var(--cy) * var(--ih),
     max(0px, (100cqh - var(--ih)) / 2)
   );
+}
+
+/* A full-width banner: the photo always covers the frame. The area shows whole
+   where the frame's shape allows; a frame much wider than the area (a wide
+   screen, where the banner's height stops growing) trims the area's top and
+   bottom instead of shrinking the photo between blurred bands. The clamps
+   above then keep the photo over the whole frame. */
+.page-crop-frame[data-cover] .page-crop {
+  --iw: max(min(100cqw / var(--w), 100cqh * var(--r) / var(--h)), 100cqw, 100cqh * var(--r));
 }
 
 /* Without container units (older browsers): cover the frame, centred on the area. */

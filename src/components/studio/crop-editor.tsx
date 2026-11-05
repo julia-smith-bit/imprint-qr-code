@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type PointerEvent,
-} from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Crop, RotateCcw } from "lucide-react";
 import {
   fitArea,
@@ -22,7 +15,8 @@ import {
 import { cn } from "@/lib/utils";
 
 /** A frame the image shows in, drawn as a dashed outline around the area. */
-export type CropFrame = { aspect: number; round?: boolean };
+/** `cover`: the photo always fills this frame (a banner; lib/crop.ts fitArea). */
+export type CropFrame = { aspect: number; round?: boolean; cover?: boolean };
 
 type Drag = { mode: "move" | CropEdge; x: number; y: number; start: ImageCrop; box: DOMRect };
 
@@ -220,7 +214,7 @@ export function CropEditor({
                     "pointer-events-none absolute border-2 border-dashed border-white/90",
                     frame.round && "rounded-full",
                   )}
-                  style={area(fitArea(frame.aspect, ratio, box))}
+                  style={area(fitArea(frame.aspect, ratio, box, frame.cover))}
                 />
               ))}
               <span

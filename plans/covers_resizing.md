@@ -8,7 +8,7 @@
 - **Decided 2026-11-04:**
   - **Contact pages:** offer *List* and *Bento* (cover cards don't suit phone and email rows).
   - **Contact visuals in Bento:** covers found automatically for the website and extra links, the portrait as a big "Save contact" tile, icon tiles for call/email, and a drawn map for the address (nothing loads from a map service).
-  - **Visible area:** the creator picks an area; every frame shows that area **whole**. Where the frame has another shape it shows more of the photo around it; where the photo runs out, a soft blurred copy fills the edge.
+  - **Visible area:** the creator picks an area; every frame shows that area **whole**. Where the frame has another shape it shows more of the photo around it; where the photo runs out, a soft blurred copy fills the edge. **The page banner is the exception:** it spans the window, so the photo always fills it. The area shows whole wherever the screen's shape allows; on a screen much wider than the area (the banner stops growing taller at 320/480/640px) the area's top and bottom are trimmed instead of the photo shrinking between blurred bands (`cover` in `fitArea` and `CroppedImage`, `.page-crop-frame[data-cover]`). The editor's wide-screen guide is a 1920px window, the widest common one.
   - **Resizing:** from all four sides and all four corners. The sliders for the page photo (position across/down, visible area) are removed; the keyboard works on the box itself.
   - **Visitors** of a Link Hub get a third "Bento view" button beside List and Cover view.
 - **Nothing changes for existing pages:** an image without a chosen area renders exactly as before (same classes, `object-cover`, same position).

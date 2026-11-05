@@ -227,7 +227,7 @@ export function PhoneField({
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col">
       <div className="flex min-w-0 gap-2">
         <CountryPicker
           value={country}
@@ -258,8 +258,10 @@ export function PhoneField({
           className="min-w-0 flex-1"
         />
       </div>
-      <p id={problemId} className="text-xs text-destructive" aria-live="polite">
-        {problem ?? ""}
+      {/* Always there (a live region announces only what appears inside one that
+          already exists), taking no room while it's empty. */}
+      <p id={problemId} className="mt-1.5 text-xs text-destructive empty:mt-0" aria-live="polite">
+        {problem}
       </p>
     </div>
   );
