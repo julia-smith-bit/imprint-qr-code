@@ -140,6 +140,7 @@ export const startOrgClaim = createServerFn({ method: "POST" })
     await requireMail();
     const { libraryId } = await owner();
     const handle = normalizeUsername(String(data.handle ?? "").slice(0, 64));
+    if (!isStoredUsernameShape(handle)) throw new Error("That name isn't reserved for this company.");
     const { isEmailShape, normalizeEmail } = await import("@/lib/account-email");
     const email = normalizeEmail(data.email);
     if (!isEmailShape(email)) throw new Error("Enter your work email, like name@company.com.");

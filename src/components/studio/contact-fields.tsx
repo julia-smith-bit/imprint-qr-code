@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Crop, GripVertical, ImagePlus, Plus, RefreshCw, X } from "lucide-react";
-import { CropEditor } from "@/components/studio/crop-editor";
+import { GripVertical, ImagePlus, Plus, RefreshCw, X } from "lucide-react";
+import { AdjustAreaButton, CropEditor } from "@/components/studio/crop-editor";
 import { useFindCover } from "@/components/studio/find-cover";
 import { normalizeLinkUrl } from "@/lib/addresses";
 import { coverArea } from "@/lib/crop";
@@ -715,16 +715,11 @@ function ContactCoverField({
               Find again
             </button>
             {src ? (
-              <button
-                type="button"
-                aria-expanded={adjusting}
-                aria-controls={editorId}
-                onClick={() => setAdjusting((open) => !open)}
-                className="inline-flex min-h-8 items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-              >
-                <Crop className="size-3.5" aria-hidden />
-                {adjusting ? "Done adjusting" : "Adjust visible area"}
-              </button>
+              <AdjustAreaButton
+                open={adjusting}
+                onToggle={() => setAdjusting((open) => !open)}
+                controls={editorId}
+              />
             ) : null}
           </div>
         </div>

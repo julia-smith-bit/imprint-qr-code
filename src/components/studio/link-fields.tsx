@@ -6,7 +6,6 @@ import {
   Heading,
   ImagePlus,
   Plus,
-  Crop,
   RefreshCw,
   Star,
   Type,
@@ -40,7 +39,7 @@ import {
   type LinksDraft,
 } from "@/components/studio/drafts";
 import { ImageInput, LogoDrop, useImagePicker } from "@/components/studio/image-drop";
-import { CropEditor } from "@/components/studio/crop-editor";
+import { AdjustAreaButton, CropEditor } from "@/components/studio/crop-editor";
 import { useFindCover } from "@/components/studio/find-cover";
 import { coverFrameAspect, type CoverSlot } from "@/lib/bento";
 import { coverArea } from "@/lib/crop";
@@ -603,16 +602,11 @@ function CoverPicker({
               </button>
             ) : null}
             {preview ? (
-              <button
-                type="button"
-                aria-expanded={adjusting}
-                aria-controls={editorId}
-                onClick={() => setAdjusting((open) => !open)}
-                className="inline-flex min-h-8 items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-              >
-                <Crop className="size-3.5" aria-hidden />
-                {adjusting ? "Done adjusting" : "Adjust visible area"}
-              </button>
+              <AdjustAreaButton
+                open={adjusting}
+                onToggle={() => setAdjusting((open) => !open)}
+                controls={editorId}
+              />
             ) : null}
             {preview ? (
               <button

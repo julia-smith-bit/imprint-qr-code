@@ -7,6 +7,7 @@
  * studio learns about a match from `checkUsername`.
  */
 import { protectedKey } from "./company-handles.ts";
+import { usernameKey } from "./username.ts";
 import { PROTECTED_COMPANIES, type ProtectedCompany } from "./protected-names.data.ts";
 
 /** Words that make a protected name read as the company's own account. */
@@ -67,23 +68,50 @@ function companiesByKey(): Map<string, ProtectedCompany[]> {
   return index;
 }
 
+/** Role words stacked on one name, at most ("the-real-nike-official-store"). */
+const ROLE_DEPTH = 4;
+
+/**
+ * A company name under any stack of role words: each prefix and suffix is
+ * peeled off in turn ("nike-official-store" → "nikeofficial" → "nike"), and
+ * every stem of CLOSE_MIN or more is looked up.
+ */
 function closeMatch(key: string): ProtectedCompany | null {
   const companies = companiesByKey();
-  const stems = [key];
-  for (const prefix of ROLE_PREFIXES) {
-    if (key.startsWith(prefix)) stems.push(key.slice(prefix.length));
-  }
-  for (const stem of stems) {
-    if (stem !== key && stem.length >= CLOSE_MIN && companies.has(stem)) {
-      return companies.get(stem)![0];
+  let stems = [key];
+  const seen = new Set(stems);
+  for (let depth = 0; depth < ROLE_DEPTH && stems.length > 0; depth += 1) {
+    const next: string[] = [];
+    for (const stem of stems) {
+      const peeled = [
+        ...ROLE_PREFIXES.filter((prefix) => stem.startsWith(prefix)).map((prefix) =>
+          stem.slice(prefix.length),
+        ),
+        ...ROLE_SUFFIXES.filter((suffix) => stem.endsWith(suffix)).map((suffix) =>
+          stem.slice(0, -suffix.length),
+        ),
+      ];
+      for (const base of peeled) {
+        if (base.length < CLOSE_MIN || seen.has(base)) continue;
+        if (companies.has(base)) return companies.get(base)![0];
+        seen.add(base);
+        next.push(base);
+      }
     }
-    for (const suffix of ROLE_SUFFIXES) {
-      if (!stem.endsWith(suffix)) continue;
-      const base = stem.slice(0, -suffix.length);
-      if (base.length >= CLOSE_MIN && companies.has(base)) return companies.get(base)![0];
-    }
+    stems = next;
   }
   return null;
+}
+
+/**
+ * The keys a name is looked up by: protectedKey folds "1" to "l" ("goog1e"),
+ * and a second key reads it as "i" ("n1ke", "m1crosoft"), the other letter
+ * it stands in for. Not in protectedKey itself: the build keys the data by it.
+ */
+function lookupKeys(normalized: string): string[] {
+  const key = protectedKey(normalized);
+  const asI = usernameKey(normalized).replace(/0/g, "o").replace(/1/g, "i");
+  return asI === key ? [key] : [key, asI];
 }
 
 function summary(company: ProtectedCompany): ProtectedMatch["company"] {
@@ -92,14 +120,19 @@ function summary(company: ProtectedCompany): ProtectedMatch["company"] {
 
 /** The protected company a normalized username belongs to or poses as, if any. */
 export function protectedMatch(normalized: string): ProtectedMatch | null {
-  const key = protectedKey(normalized);
-  const exact = companiesByKey().get(key);
-  if (exact) {
-    const handle = exact[0].handles.find((candidate) => protectedKey(candidate) === key)!;
-    return { company: summary(exact[0]), kind: "exact", handle };
+  const keys = lookupKeys(normalized);
+  for (const key of keys) {
+    const exact = companiesByKey().get(key);
+    if (exact) {
+      const handle = exact[0].handles.find((candidate) => protectedKey(candidate) === key)!;
+      return { company: summary(exact[0]), kind: "exact", handle };
+    }
   }
-  const close = closeMatch(key);
-  return close ? { company: summary(close), kind: "close", handle: close.primary } : null;
+  for (const key of keys) {
+    const close = closeMatch(key);
+    if (close) return { company: summary(close), kind: "close", handle: close.primary };
+  }
+  return null;
 }
 
 /** The companies a handle is reserved for (shared aliases name several). */

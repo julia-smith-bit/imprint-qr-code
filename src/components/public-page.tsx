@@ -1301,11 +1301,14 @@ export function ContactPageBody({
   saveHref,
   onAction,
   onOpen,
+  verified = null,
 }: {
   view: ContactView;
   banner?: PageBannerImage | null;
   /** The vCard download; absent in the studio preview. */
   saveHref?: string;
+  /** The company the owner is verified as: a badge under the name. */
+  verified?: string | null;
   onAction?: (action: ContactAction) => void;
   onOpen?: OpenHandler;
 }) {
@@ -1345,6 +1348,7 @@ export function ContactPageBody({
     <>
       <PageHeading
         title={view.name}
+        verified={verified}
         subtitle={subtitle}
         media={media}
         banner={banner}

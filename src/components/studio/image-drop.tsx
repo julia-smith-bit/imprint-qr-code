@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import { Crop, ImagePlus, X } from "lucide-react";
-import { CropEditor } from "@/components/studio/crop-editor";
+import { ImagePlus, X } from "lucide-react";
+import { AdjustAreaButton, CropEditor } from "@/components/studio/crop-editor";
 import { Label } from "@/components/ui/label";
 import { coverArea } from "@/lib/crop";
 import { readImageFile } from "@/lib/qr-client";
@@ -166,16 +166,12 @@ export function LogoDrop({
         )}
       </ImageInput>
       {preview && onArea ? (
-        <button
-          type="button"
-          aria-expanded={adjusting}
-          aria-controls={editorId}
-          onClick={() => setAdjusting((open) => !open)}
-          className="inline-flex min-h-8 items-center gap-1 self-start text-sm text-foreground underline decoration-border underline-offset-4"
-        >
-          <Crop className="size-3.5" aria-hidden />
-          {adjusting ? "Done adjusting" : "Adjust visible area"}
-        </button>
+        <AdjustAreaButton
+          open={adjusting}
+          onToggle={() => setAdjusting((open) => !open)}
+          controls={editorId}
+          className="self-start text-foreground underline decoration-border underline-offset-4"
+        />
       ) : null}
       {preview && onArea && adjusting ? (
         <div id={editorId}>

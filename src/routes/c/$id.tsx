@@ -49,6 +49,7 @@ function ContactPage() {
           view={contactView(page.data, page.logoImageId, page.layout)}
           banner={pageBanner(theme)}
           saveHref={`/api/vcard/${id}`}
+          verified={page.verifiedOrg}
           onAction={trackAction}
           onOpen={trackClick}
         />

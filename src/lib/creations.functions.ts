@@ -564,6 +564,7 @@ export type PublicCreation =
       logoImageId: string | null;
       data: ContactData;
       theme: ThemeSettings;
+      verifiedOrg?: string | null;
     };
 
 type CreationRow = {
@@ -598,18 +599,12 @@ export const getPublicCreation = createServerFn({ method: "GET" })
   .validator((input: { id: string; kind: CreationKind }) => input)
   .handler(async ({ data }): Promise<PublicCreation | null> => {
     if (!isCreationId(data.id)) return null;
-    const sql = await db();
-    const rows = await sql<CreationRow>`
-      select id, library_id, kind, title, layout, data, logo_image_id, theme, updated_at
-      from creations where id = ${data.id}
-    `;
-    const row = rows[0];
+    const { publicCreationRow } = await import("@/lib/public-creation");
+    // One query: the page and its owner's Verified badge.
+    const row = await publicCreationRow(await db(), data.id);
     if (!row || row.kind !== data.kind) return null;
     const page = toPublic(row);
-    if (page?.kind === "links" && row.library_id) {
-      const { verifiedOrgName } = await import("@/lib/org-claims");
-      page.verifiedOrg = await verifiedOrgName(sql, row.library_id);
-    }
+    if (page) page.verifiedOrg = row.verified_org;
     return page;
   });
 

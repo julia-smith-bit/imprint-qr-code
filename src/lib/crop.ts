@@ -28,6 +28,27 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+/** An image's width over its height as it's stored (3 decimals), or null when unreadable. */
+export function measureRatio(width: number, height: number): number | null {
+  return width > 0 && height > 0 ? round(width / height) : null;
+}
+
+/** A ratio measured in the studio, and the image it was measured from. */
+export type MeasuredRatio = { src: string; ratio: number };
+
+/**
+ * An image's ratio: the stored one, else one measured from this very image.
+ * A measurement of the photo it replaced never counts.
+ */
+export function ratioFor(
+  src: string | null,
+  stored: number | null | undefined,
+  measured: MeasuredRatio | null,
+): number | null {
+  if (stored) return stored;
+  return measured && src && measured.src === src ? measured.ratio : null;
+}
+
 /** A width-over-height ratio in the allowed range (3 decimals), or undefined. */
 export function sanitizeRatio(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;

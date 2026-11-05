@@ -208,6 +208,8 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
   );
   const [origin, setOrigin] = useState<string | null>(null);
   const [account, setAccount] = useState<Account>(undefined);
+  /** The server answered that no library is unlocked here (not just "couldn't check"). */
+  const [signedOut, setSignedOut] = useState(false);
   const [hadLibrary, setHadLibrary] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   // An edit link (/?edit=<id>) is loading: no backups are offered until it's in.
@@ -225,6 +227,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
 
   const onAccount = useCallback((result: AccountCreated) => {
     setAccount({ username: result.username });
+    setSignedOut(false);
     if (result.passcode) {
       setPasscode({ passcode: result.passcode, username: result.username });
     }
@@ -327,6 +330,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     void getLibrary()
       .then((library) => {
         setAccount(library.unlocked ? { username: library.username } : null);
+        setSignedOut(!library.unlocked);
         if (library.unlocked) writeFlag(HAD_LIBRARY_KEY);
       })
       .catch(() => setAccount(null));
@@ -335,10 +339,8 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
   // The walkthrough: the studio once for a brand-new creator (not anyone
   // signed in, opening a saved page, or who made pages here before), then
   // what's new once their first page is saved and the passcode is on screen.
-  const studioTour = useTourChapter(
-    STUDIO_CHAPTER,
-    account === null && !editId && !hadLibrary,
-  );
+  // Only when the server said "signed out": a failed check could be anyone.
+  const studioTour = useTourChapter(STUDIO_CHAPTER, signedOut && !editId && !hadLibrary);
   const liveTour = useTourChapter(LIVE_CHAPTER, Boolean(passcode && pageUrl));
 
   /** "How it works": the tour needs a page type, so Text switches to Link Hub first. */
