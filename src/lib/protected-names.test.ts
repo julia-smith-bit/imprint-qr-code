@@ -25,10 +25,26 @@ describe("protected company names", () => {
   it("catch digits swapped for look-alike letters", () => {
     assert.equal(protectedMatch("micr0soft")?.company.name, "Microsoft");
     assert.equal(protectedMatch("goog1e")?.company.name, "Alphabet Inc.");
+    // "1" stands in for "i" as often as for "l".
+    assert.equal(protectedMatch("m1crosoft")?.company.name, "Microsoft");
+    assert.equal(protectedMatch("n1ke")?.company.name, "Nike, Inc.");
+    assert.equal(protectedMatch("n1ke-support")?.kind, "close");
   });
 
   it("catch a company name dressed up as its official account", () => {
     for (const name of ["microsoft-support", "adobe_official", "realtesla", "the-walmart", "nikestore"]) {
+      assert.equal(protectedMatch(name)?.kind, "close", name);
+    }
+  });
+
+  it("catch role words stacked on a company name", () => {
+    for (const name of [
+      "nike-official-store",
+      "apple-us-support",
+      "amazon-help-team",
+      "the-real-google-help",
+      "official-microsoft-support-team",
+    ]) {
       assert.equal(protectedMatch(name)?.kind, "close", name);
     }
   });

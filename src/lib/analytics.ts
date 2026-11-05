@@ -1,4 +1,5 @@
-import { isCreationId, isItemId } from "./creations.ts";
+// Not creations.ts: public pages load this file, and that one brings the phone library.
+import { isCreationId, isItemId } from "./page-view.ts";
 
 /**
  * Page analytics: what a visitor's browser may report, and how the server

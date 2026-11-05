@@ -13,13 +13,10 @@ import { Input } from "@/components/ui/input";
 import { Popover } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { graphemeCount, limitText } from "@/lib/text";
-import { useMedia } from "@/lib/use-media";
+import { SHEET_MEDIA, useMedia } from "@/lib/use-media";
 import { cn } from "@/lib/utils";
 
 const EmojiPanel = lazy(() => import("@/components/studio/emoji-picker"));
-
-/** Phones and touch screens get a bottom sheet; mouse screens, a popover. */
-const SHEET = "(max-width: 639px), (pointer: coarse)";
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
 
@@ -46,7 +43,7 @@ function EmojiButton({
   const [open, setOpen] = useState(false);
   const [full, setFull] = useState(false);
   const statusId = useId();
-  const sheet = useMedia(SHEET);
+  const sheet = useMedia(SHEET_MEDIA);
   // Set when an emoji went in: focus goes back to the field, not the button.
   const inserted = useRef(false);
 

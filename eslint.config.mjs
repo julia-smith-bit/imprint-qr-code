@@ -13,6 +13,10 @@ export default tseslint.config(
       ".output/**",
       ".vercel/**",
       ".nitro/**",
+      ".netlify/**",
+      ".tanstack/**",
+      // Other Claude sessions' checkouts (.claude/worktrees), not this one's code.
+      ".claude/**",
       "node_modules/**",
       "src/routeTree.gen.ts",
     ],

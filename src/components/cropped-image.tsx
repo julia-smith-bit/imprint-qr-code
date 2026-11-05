@@ -56,7 +56,18 @@ export function CroppedImage({
   } as CSSProperties;
   return (
     <span className={cn("page-crop-frame", zoomClassName)} style={vars}>
-      {fill ? <img src={src} alt="" aria-hidden className="page-crop-fill" /> : null}
+      {/* Same address as the photo, so it loads when the photo does: an eager
+          copy would fetch every lazy cover on the page at once. */}
+      {fill ? (
+        <img
+          src={src}
+          alt=""
+          aria-hidden
+          loading={loading}
+          decoding="async"
+          className="page-crop-fill"
+        />
+      ) : null}
       <img src={src} alt="" loading={loading} fetchPriority={fetchPriority} className="page-crop" />
     </span>
   );

@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 /**
  * The emoji picker's panel (frimousse, headless, styled here). Loaded only
  * when an emoji button is first pressed. Its emoji list is served by Identicuz
- * itself (scripts/copy-emoji-data.mjs), not a CDN.
+ * itself (scripts/static-assets.mjs, copied whenever Vite starts), not a CDN.
  */
 const EMOJI_DATA_URL = "/emoji";
 const TONE_KEY = "imprint-emoji-tone";

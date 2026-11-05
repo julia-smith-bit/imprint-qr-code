@@ -1,0 +1,96 @@
+# Every pull request and every push to main: the checks that need no
+# deployment or secrets (plans/infrastructure.md §6.2, steps 1–4, 5 and 9).
+# Previews, migration branches and end-to-end tests come with the Cloudflare
+# move. Make "Typecheck, lint, test, build" a required check on main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Run it by hand from the Actions tab, or `gh workflow run CI --ref <branch>`,
+  # when GitHub drops a push's run (it did on 2026-11-05).
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Typecheck, lint, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Node 22, as production runs today. `node --test scripts/` breaks on 24.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # The npm that writes package-lock.json. Node 22's own npm 10 reads peer
+      # dependencies differently and rejects the lockfile in `npm ci`.
+      - name: npm 11
+        run: npm install -g npm@11.19.0
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      # Unit tests, the database tests on PGlite (every migration, in order),
+      # and the protected-names data check.
+      - name: Test
+        run: npm test
+
+      # The production build, as Netlify makes it. Without DATABASE_URL the
+      # migrate step skips; Netlify applies migrations itself on deploy.
+      - name: Build
+        run: npm run build
+
+      # What a QR scan downloads stays free of the studio's phone library and
+      # search list, and the flags and emoji data made it into the build.
+      - name: Public page bundle
+        run: npm run check:bundle
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: npm 11
+        run: npm install -g npm@11.19.0
+
+      # Reported, not blocking yet: known advisories are open against
+      # better-auth, vite and zod. Make it blocking once they're updated.
+      - name: npm audit (high and critical)
+        run: |
+          if npm audit --audit-level=high; then
+            echo "No high or critical advisories." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning title=npm audit::High or critical advisories found. Run npm audit locally for details."
+            {
+              echo "## npm audit: high or critical advisories"
+              echo
+              echo '```'
+              npm audit --audit-level=high --omit=dev || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -6,7 +6,9 @@ import {
   cropAspect,
   fitArea,
   growCrop,
+  measureRatio,
   moveCrop,
+  ratioFor,
   resizeCrop,
   sameCrop,
   sanitizeCrop,
@@ -155,5 +157,24 @@ describe("moving and resizing", () => {
     assert.ok(sameCrop(null, undefined));
     assert.ok(!sameCrop(crop, null));
     near(cropAspect({ x: 0, y: 0, w: 0.5, h: 1 }, 2), 1);
+  });
+});
+
+describe("an image's ratio", () => {
+  it("is measured and rounded as it's stored", () => {
+    assert.equal(measureRatio(1234, 1000), 1.234);
+    assert.equal(measureRatio(4000, 3000), 1.333);
+    assert.equal(measureRatio(800, 0), null);
+    assert.equal(measureRatio(0, 600), null);
+  });
+
+  it("comes from the image it was measured from, never the one it replaced", () => {
+    const measured = { src: "data:old", ratio: 1.5 };
+    assert.equal(ratioFor("data:old", null, measured), 1.5);
+    // A new photo whose ratio couldn't be read: no ratio, not the old one.
+    assert.equal(ratioFor("data:new", null, measured), null);
+    assert.equal(ratioFor(null, null, measured), null);
+    // A stored ratio always wins.
+    assert.equal(ratioFor("data:new", 0.75, measured), 0.75);
   });
 });

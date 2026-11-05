@@ -13,7 +13,8 @@ export type ContactView = {
   pronouns: string;
   jobTitle: string;
   note: string;
-  phones: { label: string; value: string }[];
+  /** `tel`: the number to dial (E.164), when it could be read. `country`: for its flag. */
+  phones: { label: string; value: string; tel?: string; country?: string }[];
   emails: { label: string; value: string }[];
   website: string;
   /** The website's cover (bento), if one was found. */

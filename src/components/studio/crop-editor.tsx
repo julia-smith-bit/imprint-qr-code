@@ -1,13 +1,23 @@
-import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { RotateCcw } from "lucide-react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
+import { Crop, RotateCcw } from "lucide-react";
 import {
   fitArea,
   growCrop,
+  measureRatio,
   moveCrop,
+  ratioFor,
   resizeCrop,
   type CropEdge,
   type ImageCrop,
   type ImageView,
+  type MeasuredRatio,
 } from "@/lib/crop";
 import { cn } from "@/lib/utils";
 
@@ -63,10 +73,6 @@ const HANDLES: readonly { edge: CropEdge; hit: string; mark: string }[] = [
 const STEP = 0.01;
 const BIG_STEP = 0.05;
 
-function roundRatio(value: number): number {
-  return Math.round(value * 1000) / 1000;
-}
-
 function area(rect: ImageView | ImageCrop) {
   const [left, top, width, height] =
     "left" in rect
@@ -95,6 +101,7 @@ export function CropEditor({
   defaultCrop,
   frames = [],
   caption,
+  onMeasure,
   onChange,
 }: {
   src: string;
@@ -105,18 +112,27 @@ export function CropEditor({
   defaultCrop: (ratio: number) => ImageCrop;
   frames?: readonly CropFrame[];
   caption?: string;
+  /** The image's ratio, once it has loaded (for a ratio that wasn't stored). */
+  onMeasure?: (ratio: number) => void;
   /** A new area (null: back to the usual look), with the image's ratio. */
   onChange: (crop: ImageCrop | null, ratio: number) => void;
 }) {
   const hintId = useId();
-  const [measured, setMeasured] = useState<number | null>(null);
-  const ratio = knownRatio ?? measured;
+  // Kept with the image it came from: a replaced image is measured afresh.
+  const [measured, setMeasured] = useState<MeasuredRatio | null>(null);
+  const ratio = ratioFor(src, knownRatio, measured);
   const boxRef = useRef<HTMLSpanElement>(null);
   const drag = useRef<Drag | null>(null);
+  // While dragging, the newest pointer position; applied once per frame.
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const frameId = useRef(0);
+  const [dragging, setDragging] = useState(false);
   const shown = ratio ?? 3;
   // Tall images are narrowed so the editor stays a sensible height.
   const width = `${(shown / Math.max(shown, 2)) * 100}%`;
   const box = ratio ? (crop ?? defaultCrop(ratio)) : null;
+
+  useEffect(() => () => cancelAnimationFrame(frameId.current), []);
 
   function start(event: PointerEvent<HTMLElement>, mode: Drag["mode"]) {
     const rect = boxRef.current?.getBoundingClientRect();
@@ -125,13 +141,18 @@ export function CropEditor({
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { mode, x: event.clientX, y: event.clientY, start: box, box: rect };
+    setDragging(true);
   }
 
-  function move(event: PointerEvent<HTMLElement>) {
+  /** The latest pointer position, as one change to the area. */
+  function apply() {
+    frameId.current = 0;
     const current = drag.current;
-    if (!current || !ratio) return;
-    const dx = (event.clientX - current.x) / current.box.width;
-    const dy = (event.clientY - current.y) / current.box.height;
+    const point = pointer.current;
+    pointer.current = null;
+    if (!current || !point || !ratio) return;
+    const dx = (point.x - current.x) / current.box.width;
+    const dy = (point.y - current.y) / current.box.height;
     onChange(
       current.mode === "move"
         ? moveCrop(current.start, dx, dy)
@@ -140,8 +161,21 @@ export function CropEditor({
     );
   }
 
+  // Pointers report far more often than the screen draws: one studio update
+  // per frame keeps dragging smooth on a large draft.
+  function move(event: PointerEvent<HTMLElement>) {
+    if (!drag.current) return;
+    pointer.current = { x: event.clientX, y: event.clientY };
+    if (!frameId.current) frameId.current = requestAnimationFrame(apply);
+  }
+
   function end() {
+    if (frameId.current) {
+      cancelAnimationFrame(frameId.current);
+      apply();
+    }
     drag.current = null;
+    setDragging(false);
   }
 
   function onKey(event: KeyboardEvent<HTMLElement>) {
@@ -170,9 +204,10 @@ export function CropEditor({
             className="block size-full object-cover"
             onLoad={(event) => {
               const { naturalWidth, naturalHeight } = event.currentTarget;
-              if (naturalWidth > 0 && naturalHeight > 0) {
-                setMeasured(roundRatio(naturalWidth / naturalHeight));
-              }
+              const next = measureRatio(naturalWidth, naturalHeight);
+              if (!next) return;
+              setMeasured({ src, ratio: next });
+              onMeasure?.(next);
             }}
           />
           {box && ratio ? (
@@ -238,10 +273,40 @@ export function CropEditor({
         ) : null}
       </div>
       {box ? (
+        // Said once a drag ends (or a key moves it), not at every step of a drag.
         <p className="sr-only" aria-live="polite">
-          {`Shows ${Math.round(box.w * 100)}% by ${Math.round(box.h * 100)}% of the image.`}
+          {dragging
+            ? ""
+            : `Shows ${Math.round(box.w * 100)}% by ${Math.round(box.h * 100)}% of the image.`}
         </p>
       ) : null}
     </div>
+  );
+}
+
+/** Opens and closes a visible-area editor, the same wherever an image has one. */
+export function AdjustAreaButton({
+  open,
+  onToggle,
+  controls,
+  className = "text-muted-foreground hover:text-foreground",
+}: {
+  open: boolean;
+  onToggle: () => void;
+  /** The editor's id. */
+  controls: string;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={onToggle}
+      className={cn("inline-flex min-h-8 items-center gap-1 text-sm", className)}
+    >
+      <Crop className="size-3.5" aria-hidden />
+      {open ? "Done adjusting" : "Adjust visible area"}
+    </button>
   );
 }

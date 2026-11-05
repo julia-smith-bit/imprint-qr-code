@@ -12,7 +12,8 @@ import {
 import { pageBanner, useResolvedTheme } from "@/components/page-theme-context";
 import { usePageTracking } from "@/components/use-page-tracking";
 import { getPublicCreation } from "@/lib/creations.functions";
-import { isPageLayout, type LinksData, type PageLayout } from "@/lib/creations";
+import type { LinksData, PageLayout } from "@/lib/creations";
+import { isPageLayout } from "@/lib/page-view";
 import { pageBlocks, pageSocials } from "@/lib/link-hub";
 import { resolveTheme } from "@/lib/theme";
 

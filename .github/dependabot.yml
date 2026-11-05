@@ -1,0 +1,32 @@
+# Weekly dependency updates (plans/infrastructure.md §6.1), grouped so they
+# arrive as a few pull requests, each tested by CI before merging.
+# Security fixes come as soon as they're published, whatever the schedule.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # Phone data: new area codes and number ranges, so a real new number
+      # isn't refused as "not in use" (src/lib/phone.ts), plus the flags.
+      phone-data:
+        patterns:
+          - libphonenumber-js
+          - country-flag-icons
+      # Everything else that shouldn't break anything.
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+        exclude-patterns:
+          - libphonenumber-js
+          - country-flag-icons
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday

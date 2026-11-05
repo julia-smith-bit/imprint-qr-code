@@ -21,8 +21,9 @@ import {
 } from "./account-email.ts";
 import { recordEvent, type SqlTag } from "./account-security.ts";
 import { pepperedHash } from "./library.ts";
+import type { ProtectedCompany } from "./protected-names.data.ts";
 import { companiesForHandle, protectedCompany } from "./protected-names.ts";
-import { usernameKey } from "./username.ts";
+import { isStoredUsernameShape, usernameKey } from "./username.ts";
 
 /** $10,000 per handle: high enough that impostors don't try. */
 export const ORG_NAME_PRICE_CENTS = 1_000_000;
@@ -178,6 +179,18 @@ export type ClaimInput = {
   email: string;
 };
 
+/**
+ * The company's own spelling of a requested handle ("adobe_inc" → "adobe-inc"),
+ * or null when it isn't one of the company's handles. Compared by username key
+ * only, never with protectedKey's digit folding: "ad0be" is a look-alike, not
+ * a spelling, and a grant must give the company its real name.
+ */
+export function canonicalHandle(company: ProtectedCompany, requested: string): string | null {
+  if (!isStoredUsernameShape(requested)) return null;
+  const key = usernameKey(requested);
+  return company.handles.find((handle) => usernameKey(handle) === key) ?? null;
+}
+
 /** Open a claim and return the code to email to the work address. */
 export async function startClaim(
   sql: SqlTag,
@@ -186,7 +199,8 @@ export async function startClaim(
   now: Date,
 ): Promise<{ claimId: string; code: string }> {
   const company = protectedCompany(input.companyKey);
-  if (!company || !companiesForHandle(input.handle).includes(company)) {
+  const handle = company ? canonicalHandle(company, input.handle) : null;
+  if (!company || !handle) {
     throw new ClaimError("That name isn't reserved for this company.");
   }
   const requesterName = cleanText(input.requesterName);
@@ -201,27 +215,27 @@ export async function startClaim(
   }
   const held = await sql`
     select 1 from libraries
-    where username_key = ${usernameKey(input.handle)} and id <> ${input.libraryId}
+    where username_key = ${usernameKey(handle)} and id <> ${input.libraryId}
   `;
-  if (held.length > 0) throw new ClaimError(`@${input.handle} already belongs to an account.`);
-  const open = await sql`
-    select 1 from org_claims
-    where library_id = ${input.libraryId} and status in ('submitted', 'approved', 'paid')
-  `;
-  if (open.length > 0) throw new ClaimError("You already have a request open.");
+  if (held.length > 0) throw new ClaimError(`@${handle} already belongs to an account.`);
 
+  // One open request per account. The partial unique index decides, so two
+  // requests sent at once can't both open one, or fail with a raw error.
   const claimId = base64url(crypto.getRandomValues(new Uint8Array(12)));
-  await sql`
+  const inserted = await sql<{ id: string }>`
     insert into org_claims (
       id, library_id, company_key, company_name, handle, requester_name, job_title,
       email_enc, email_domain, dns_token, price_cents
     ) values (
-      ${claimId}, ${input.libraryId}, ${company.key}, ${company.name}, ${input.handle},
+      ${claimId}, ${input.libraryId}, ${company.key}, ${company.name}, ${handle},
       ${requesterName}, ${jobTitle}, ${await encryptEmail(input.email, keys.encryptionKey)},
       ${domain}, ${base64url(crypto.getRandomValues(new Uint8Array(18)))}, ${ORG_NAME_PRICE_CENTS}
     )
+    on conflict (library_id) where status in ('submitted', 'approved', 'paid') do nothing
+    returning id
   `;
-  await logClaim(sql, claimId, "requester", "submitted", `@${input.handle}`);
+  if (inserted.length === 0) throw new ClaimError("You already have a request open.");
+  await logClaim(sql, claimId, "requester", "submitted", `@${handle}`);
   return { claimId, code: await newEmailCode(sql, input.libraryId, claimId, keys.pepper, now) };
 }
 
@@ -372,6 +386,17 @@ export type AdminClaim = {
   decidedAt: string | null;
 };
 
+function readyFrom(
+  recoveryKey: boolean,
+  securityEmail: string | null,
+  domain: string,
+): AdminClaim["ready"] {
+  return {
+    recoveryKey,
+    workEmail: securityEmail !== null && emailDomain(securityEmail) === domain,
+  };
+}
+
 async function readiness(
   sql: SqlTag,
   libraryId: string,
@@ -379,45 +404,62 @@ async function readiness(
   keys: EmailKeys,
 ): Promise<AdminClaim["ready"]> {
   const key = await sql`select 1 from recovery_keys where library_id = ${libraryId}`;
-  const email = await verifiedEmail(sql, libraryId, keys);
-  return { recoveryKey: key.length > 0, workEmail: email !== null && emailDomain(email) === domain };
+  return readyFrom(key.length > 0, await verifiedEmail(sql, libraryId, keys), domain);
 }
 
+type ListedClaimRow = ClaimRow & {
+  username: string | null;
+  has_recovery_key: boolean;
+  /** The account's confirmed security email, encrypted (null: none). */
+  security_email_enc: string | null;
+};
+
+/** One query for the whole list: readiness comes from joins, not a lookup per claim. */
 export async function listClaims(sql: SqlTag, keys: EmailKeys): Promise<AdminClaim[]> {
-  const rows = await sql<ClaimRow & { username: string | null }>`
-    select c.*, l.username from org_claims c join libraries l on l.id = c.library_id
+  const rows = await sql<ListedClaimRow>`
+    select c.*, l.username,
+      (r.library_id is not null) as has_recovery_key,
+      e.email_enc as security_email_enc
+    from org_claims c
+    join libraries l on l.id = c.library_id
+    left join recovery_keys r on r.library_id = c.library_id
+    left join account_emails e on e.library_id = c.library_id and e.verified_at is not null
     order by (c.status in ('submitted', 'approved', 'paid')) desc, c.created_at desc
     limit 200
   `;
-  const claims: AdminClaim[] = [];
-  for (const row of rows) {
-    const company = protectedCompany(row.company_key);
-    claims.push({
-      id: row.id,
-      companyKey: row.company_key,
-      companyName: row.company_name,
-      handle: row.handle,
-      alsoReservedFor: companiesForHandle(row.handle)
-        .filter((other) => other.key !== row.company_key)
-        .map((other) => other.name),
-      status: row.status,
-      requesterName: row.requester_name,
-      jobTitle: row.job_title,
-      email: (await decryptEmail(row.email_enc, keys.encryptionKey)) ?? "(unreadable)",
-      domain: row.email_domain,
-      domainOnFile: isKnownDomain(row.email_domain, company?.domains ?? []),
-      emailVerified: row.email_verified_at !== null,
-      dnsVerified: row.dns_verified_at !== null,
-      username: row.username,
-      ready: await readiness(sql, row.library_id, row.email_domain, keys),
-      priceCents: row.price_cents,
-      paymentRef: row.payment_ref,
-      reviewerNote: row.reviewer_note,
-      createdAt: iso(row.created_at)!,
-      decidedAt: iso(row.decided_at),
-    });
-  }
-  return claims;
+  return Promise.all(rows.map((row) => listedClaim(row, keys)));
+}
+
+async function listedClaim(row: ListedClaimRow, keys: EmailKeys): Promise<AdminClaim> {
+  const company = protectedCompany(row.company_key);
+  const [email, securityEmail] = await Promise.all([
+    decryptEmail(row.email_enc, keys.encryptionKey),
+    row.security_email_enc ? decryptEmail(row.security_email_enc, keys.encryptionKey) : null,
+  ]);
+  return {
+    id: row.id,
+    companyKey: row.company_key,
+    companyName: row.company_name,
+    handle: row.handle,
+    alsoReservedFor: companiesForHandle(row.handle)
+      .filter((other) => other.key !== row.company_key)
+      .map((other) => other.name),
+    status: row.status,
+    requesterName: row.requester_name,
+    jobTitle: row.job_title,
+    email: email ?? "(unreadable)",
+    domain: row.email_domain,
+    domainOnFile: isKnownDomain(row.email_domain, company?.domains ?? []),
+    emailVerified: row.email_verified_at !== null,
+    dnsVerified: row.dns_verified_at !== null,
+    username: row.username,
+    ready: readyFrom(row.has_recovery_key, securityEmail, row.email_domain),
+    priceCents: row.price_cents,
+    paymentRef: row.payment_ref,
+    reviewerNote: row.reviewer_note,
+    createdAt: iso(row.created_at)!,
+    decidedAt: iso(row.decided_at),
+  };
 }
 
 async function claimById(sql: SqlTag, claimId: string): Promise<ClaimRow> {

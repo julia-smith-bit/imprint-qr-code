@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { Crop, GripVertical, ImagePlus, Plus, RefreshCw, X } from "lucide-react";
-import { CropEditor } from "@/components/studio/crop-editor";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { GripVertical, ImagePlus, Plus, RefreshCw, X } from "lucide-react";
+import { AdjustAreaButton, CropEditor } from "@/components/studio/crop-editor";
 import { useFindCover } from "@/components/studio/find-cover";
 import { normalizeLinkUrl } from "@/lib/addresses";
 import { coverArea } from "@/lib/crop";
@@ -8,6 +8,8 @@ import { imageSrc } from "@/lib/images";
 import { DropLine, MoveAnnouncer, PositionPicker } from "@/components/studio/position-picker";
 import { useDragReorder, useMoveFeedback } from "@/components/studio/use-drag-reorder";
 import { moveItem, positionOptions, shortLabel } from "@/lib/reorder";
+import { PhoneField } from "@/components/studio/phone-field";
+import { cleanPhoneCountry, guessPhoneCountry } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -86,6 +88,22 @@ export function ContactFields({
   function set<K extends keyof ContactDraft>(key: K, value: ContactDraft[K]) {
     onChange((current) => ({ ...current, [key]: value }));
   }
+
+  // A new number starts in the country of the numbers above it, or the
+  // creator's own, guessed from the browser (here, not in the draft's
+  // defaults: the server renders those).
+  const needsCountry = draft.phones.some((row) => !row.country);
+  useEffect(() => {
+    if (!needsCountry) return;
+    onChange((current) => {
+      const known = current.phones.find((row) => row.country)?.country;
+      const country = known || guessPhoneCountry(navigator.languages ?? [navigator.language]);
+      return {
+        ...current,
+        phones: current.phones.map((row) => (row.country ? row : { ...row, country })),
+      };
+    });
+  }, [needsCountry, onChange]);
 
   const hasPhoto = Boolean(imagePreview(draft.photo));
   const hasLogo = Boolean(imagePreview(draft.logo));
@@ -240,6 +258,22 @@ export function ContactFields({
         maxLength={PHONE_MAX}
         inputType="tel"
         autoComplete="tel"
+        renderField={(row, field) => (
+          <PhoneField
+            {...field}
+            value={row.value}
+            country={cleanPhoneCountry(row.country)}
+            maxLength={PHONE_MAX}
+            onChange={(patch) =>
+              onChange((current) => ({
+                ...current,
+                phones: current.phones.map((phone) =>
+                  phone.key === row.key ? { ...phone, ...patch } : phone,
+                ),
+              }))
+            }
+          />
+        )}
         onAdd={() =>
           onChange((current) => ({ ...current, phones: [...current.phones, emptyPhoneRow()] }))
         }
@@ -367,7 +401,7 @@ export function ContactFields({
 }
 
 /** Phones or emails: each with a type, up to the plan's limit. */
-function TypedRows({
+function TypedRows<Row extends { key: string; label: string; value: string }>({
   title,
   rows,
   labels,
@@ -375,17 +409,20 @@ function TypedRows({
   maxLength,
   inputType,
   autoComplete,
+  renderField,
   onAdd,
   onUpdate,
   onRemove,
 }: {
   title: "Phone" | "Email";
-  rows: readonly { key: string; label: string; value: string }[];
+  rows: readonly Row[];
   labels: readonly string[];
   max: number;
   maxLength: number;
   inputType: "tel" | "email";
   autoComplete: string;
+  /** Draws the value's field instead of a plain input (phones: the country and the number). */
+  renderField?: (row: Row, field: { id: string; label: string; autoComplete: string }) => ReactNode;
   onAdd: () => void;
   onUpdate: (key: string, patch: { label?: string; value?: string }) => void;
   onRemove: (key: string) => void;
@@ -402,7 +439,14 @@ function TypedRows({
         return (
           <div
             key={row.key}
-            className="grid grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_auto] items-end gap-2"
+            className={cn(
+              "grid items-end gap-2",
+              // A number with its country needs the row's width on a phone:
+              // the type and Remove sit above it there.
+              renderField
+                ? "grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_auto]"
+                : "grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_auto]",
+            )}
           >
             <div className="flex flex-col gap-2">
               <Label htmlFor={typeId} className="sr-only">
@@ -421,16 +465,29 @@ function TypedRows({
                 ))}
               </select>
             </div>
-            <div className="flex flex-col gap-2">
+            <div
+              className={cn(
+                "flex flex-col gap-2",
+                renderField && "order-last col-span-2 sm:order-none sm:col-span-1",
+              )}
+            >
               <Label htmlFor={valueId}>{name}</Label>
-              <Input
-                id={valueId}
-                type={inputType}
-                value={row.value}
-                maxLength={maxLength}
-                onChange={(event) => onUpdate(row.key, { value: event.target.value })}
-                autoComplete={index === 0 ? autoComplete : "off"}
-              />
+              {renderField ? (
+                renderField(row, {
+                  id: valueId,
+                  label: name,
+                  autoComplete: index === 0 ? autoComplete : "off",
+                })
+              ) : (
+                <Input
+                  id={valueId}
+                  type={inputType}
+                  value={row.value}
+                  maxLength={maxLength}
+                  onChange={(event) => onUpdate(row.key, { value: event.target.value })}
+                  autoComplete={index === 0 ? autoComplete : "off"}
+                />
+              )}
             </div>
             <button
               type="button"
@@ -715,16 +772,11 @@ function ContactCoverField({
               Find again
             </button>
             {src ? (
-              <button
-                type="button"
-                aria-expanded={adjusting}
-                aria-controls={editorId}
-                onClick={() => setAdjusting((open) => !open)}
-                className="inline-flex min-h-8 items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-              >
-                <Crop className="size-3.5" aria-hidden />
-                {adjusting ? "Done adjusting" : "Adjust visible area"}
-              </button>
+              <AdjustAreaButton
+                open={adjusting}
+                onToggle={() => setAdjusting((open) => !open)}
+                controls={editorId}
+              />
             ) : null}
           </div>
         </div>

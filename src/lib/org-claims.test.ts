@@ -5,6 +5,8 @@ import { PGlite, type Transaction } from "@electric-sql/pglite";
 import { issueRecoveryKey, type SqlTag } from "./account-security.ts";
 import { confirmEmailVerification, startEmailVerification } from "./account-email.ts";
 import { generatePasscode, normalizePasscode, passcodeHmac } from "./library.ts";
+import { publicCreationRow } from "./public-creation.ts";
+import { isStoredUsernameShape } from "./username.ts";
 import {
   ClaimError,
   approveClaim,
@@ -35,13 +37,19 @@ function tag(run: (text: string, values: unknown[]) => Promise<{ rows: unknown[]
   }) as SqlTag;
 }
 
+const MIGRATIONS = new URL("../../netlify/database/migrations/", import.meta.url);
+
+/** Applies the migration files `pick` keeps, in order. */
+async function migrate(db: PGlite, pick: (file: string) => boolean = () => true) {
+  for (const file of (await readdir(MIGRATIONS)).filter((f) => f.endsWith(".sql")).sort()) {
+    if (pick(file)) await db.exec(await readFile(new URL(file, MIGRATIONS), "utf8"));
+  }
+}
+
 /** A fresh database with every migration applied, as production has. */
 async function database() {
   const db = new PGlite();
-  const dir = new URL("../../netlify/database/migrations/", import.meta.url);
-  for (const file of (await readdir(dir)).filter((f) => f.endsWith(".sql")).sort()) {
-    await db.exec(await readFile(new URL(file, dir), "utf8"));
-  }
+  await migrate(db);
   const sql = tag((text, values) => db.query(text, values));
   const transaction = <T>(fn: (tx: SqlTag) => Promise<T>) =>
     db.transaction((tx: Transaction) => fn(tag((text, values) => tx.query(text, values))));
@@ -94,6 +102,59 @@ describe("username keys in the database", () => {
     await assert.rejects(account(sql, "eeeeeeeeeeeeeeee", "julia--smith"));
     await assert.rejects(account(sql, "ffffffffffffffff", "julia-"));
     await assert.rejects(account(sql, "gggggggggggggggg", "x"));
+    await db.close();
+  });
+
+  it("carry names made under the old shape through the new format", async () => {
+    // Production already holds names 0005 allowed: trailing and doubled
+    // underscores, and names that differ only by underscores.
+    const db = new PGlite();
+    await migrate(db, (file) => file < "0015");
+    const legacy = [
+      ["aaaaaaaaaaaaaaaa", "johndoe", "2026-10-14T00:00:00Z"],
+      ["bbbbbbbbbbbbbbbb", "john_doe", "2026-10-15T00:00:00Z"],
+      ["cccccccccccccccc", "abc_", "2026-10-15T00:00:00Z"],
+      ["dddddddddddddddd", "abc", "2026-10-16T00:00:00Z"],
+      ["eeeeeeeeeeeeeeee", "a__b", "2026-10-15T00:00:00Z"],
+      ["ffffffffffffffff", "x__", "2026-10-15T00:00:00Z"],
+      ["gggggggggggggggg", "julia_smith", "2026-10-15T00:00:00Z"],
+    ];
+    for (const [id, username, created] of legacy) {
+      await db.query(
+        "insert into libraries (id, code_hmac, username, created_at) values ($1, $2, $3, $4)",
+        [id, `hmac-${id}`, username, created],
+      );
+    }
+    await migrate(db, (file) => file >= "0015");
+
+    const rows = await db.query<{ id: string; username: string }>(
+      "select id, username from libraries order by id",
+    );
+    const names = Object.fromEntries(rows.rows.map((row) => [row.id, row.username]));
+    assert.deepEqual(names, {
+      aaaaaaaaaaaaaaaa: "johndoe", // the older of the two keeps the name
+      bbbbbbbbbbbbbbbb: "john_doe_bbbbbb",
+      cccccccccccccccc: "abc_cccccc", // "abc" was already someone's
+      dddddddddddddddd: "abc",
+      eeeeeeeeeeeeeeee: "a_b",
+      ffffffffffffffff: "x_ffffff", // "x" alone is too short to keep
+      gggggggggggggggg: "julia_smith", // valid names are left alone
+    });
+    for (const username of Object.values(names)) {
+      assert.equal(isStoredUsernameShape(username), true, username);
+    }
+    const events = await db.query<{ library_id: string; detail: string }>(
+      "select library_id, detail from username_events order by library_id",
+    );
+    assert.deepEqual(
+      events.rows.map((row) => [row.library_id, row.detail]),
+      [
+        ["bbbbbbbbbbbbbbbb", "new username format, was @john_doe"],
+        ["cccccccccccccccc", "new username format, was @abc_"],
+        ["eeeeeeeeeeeeeeee", "new username format, was @a__b"],
+        ["ffffffffffffffff", "new username format, was @x__"],
+      ],
+    );
     await db.close();
   });
 });
@@ -154,11 +215,27 @@ describe("company name claims", () => {
     const events = await sql<{ event: string }>`select event from username_events where library_id = ${id}`;
     assert.deepEqual(events.map((row) => row.event), ["renamed"]);
 
+    // Both kinds of public page carry the badge, read with the page in one query.
+    for (const [page, kind] of [["linkspage0000001", "links"], ["contactpage00001", "contact"]]) {
+      await sql`insert into creations (id, library_id, kind, data) values (${page}, ${id}, ${kind}, '{}')`;
+    }
+    let queries = 0;
+    const counted = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      queries += 1;
+      return sql(strings, ...values);
+    }) as SqlTag;
+    assert.equal((await publicCreationRow(counted, "linkspage0000001"))?.verified_org, "Adobe Inc.");
+    assert.equal((await publicCreationRow(counted, "contactpage00001"))?.verified_org, "Adobe Inc.");
+    assert.equal(queries, 2);
+
     // Withdrawn: the old username comes back and the badge goes.
     await transaction((tx) => revokeClaim(tx, claim.claimId, ADMIN, "Chargeback", NOW));
     const after = await sql<{ username: string }>`select username from libraries where id = ${id}`;
     assert.equal(after[0]?.username, "dana-lee");
     assert.equal(await verifiedOrgName(sql, id), null);
+    assert.equal((await publicCreationRow(sql, "linkspage0000001"))?.verified_org, null);
+    assert.equal((await publicCreationRow(sql, "contactpage00001"))?.verified_org, null);
+    assert.equal(await publicCreationRow(sql, "missingpage00001"), null);
     await db.close();
   });
 
@@ -196,6 +273,79 @@ describe("company name claims", () => {
       ),
       /already belongs/,
     );
+    await db.close();
+  });
+
+  it("store the company's own spelling of the handle, never a look-alike", async () => {
+    const { db, sql } = await database();
+    const id = await account(sql, "aaaaaaaaaaaaaaaa", "dana-lee");
+    const base = {
+      libraryId: id,
+      companyKey: ADOBE,
+      requesterName: "Dana",
+      jobTitle: "PR",
+      email: "dana@adobe.com",
+    };
+    for (const handle of ["--adobe--", "ad0be", "adobe-".padEnd(40, "x"), "adobe inc"]) {
+      await assert.rejects(startClaim(sql, { ...base, handle }, KEYS, NOW), ClaimError, handle);
+    }
+    await startClaim(sql, { ...base, handle: "adobe_inc" }, KEYS, NOW);
+    const rows = await sql<{ handle: string }>`select handle from org_claims where library_id = ${id}`;
+    assert.equal(rows[0]?.handle, "adobe-inc");
+    await db.close();
+  });
+
+  it("list every request for the admin in one query", async () => {
+    const { db, sql } = await database();
+    const ready = await account(sql, "aaaaaaaaaaaaaaaa", "dana-lee");
+    const bare = await account(sql, "bbbbbbbbbbbbbbbb", "sam-roe");
+    const other = await account(sql, "cccccccccccccccc", "kim-poe");
+    await claimFor(sql, ready);
+    await claimFor(sql, bare);
+    await claimFor(sql, other);
+    await issueRecoveryKey(sql, ready, PEPPER);
+    const started = await startEmailVerification(sql, ready, "dana@adobe.com", KEYS, NOW);
+    if (started.ok) await confirmEmailVerification(sql, ready, started.code, KEYS, NOW);
+    // An address that isn't at the claim's domain doesn't count as the work email.
+    const elsewhere = await startEmailVerification(sql, other, "kim@example.org", KEYS, NOW);
+    if (elsewhere.ok) await confirmEmailVerification(sql, other, elsewhere.code, KEYS, NOW);
+
+    let queries = 0;
+    const counted = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      queries += 1;
+      return sql(strings, ...values);
+    }) as SqlTag;
+    const claims = await listClaims(counted, KEYS);
+    assert.equal(queries, 1);
+    const byUser = Object.fromEntries(claims.map((claim) => [claim.username, claim]));
+    assert.deepEqual(byUser["dana-lee"]?.ready, { recoveryKey: true, workEmail: true });
+    assert.deepEqual(byUser["sam-roe"]?.ready, { recoveryKey: false, workEmail: false });
+    assert.deepEqual(byUser["kim-poe"]?.ready, { recoveryKey: false, workEmail: false });
+    assert.equal(byUser["dana-lee"]?.email, "dana@adobe.com");
+    await db.close();
+  });
+
+  it("open one request when two are sent at once", async () => {
+    const { db, sql } = await database();
+    const id = await account(sql, "aaaaaaaaaaaaaaaa", "dana-lee");
+    const input = {
+      libraryId: id,
+      companyKey: ADOBE,
+      handle: "adobe",
+      requesterName: "Dana",
+      jobTitle: "PR",
+      email: "dana@adobe.com",
+    };
+    const results = await Promise.allSettled([
+      startClaim(sql, input, KEYS, NOW),
+      startClaim(sql, input, KEYS, NOW),
+    ]);
+    assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
+    const failed = results.find((result) => result.status === "rejected");
+    assert.ok(failed && failed.reason instanceof ClaimError);
+    assert.match(failed.reason.message, /already have a request/);
+    const open = await sql`select 1 from org_claims where library_id = ${id}`;
+    assert.equal(open.length, 1);
     await db.close();
   });
 

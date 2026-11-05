@@ -1,5 +1,6 @@
 import type { ImageCrop } from "./crop.ts";
-import { visibleItems, type PageItem } from "./creations.ts";
+import type { PageItem } from "./creations.ts";
+import { visibleItems } from "./page-view.ts";
 import { imageSrc } from "./images.ts";
 import { socialLabel, socialUrl, type SocialPlatform, type SocialProfile } from "./socials.ts";
 

@@ -27,7 +27,8 @@ import {
 } from "@/components/studio/studio-glyphs";
 import { ThemeColorField } from "@/components/studio/color-field";
 import { CropEditor, type CropFrame } from "@/components/studio/crop-editor";
-import { coverArea } from "@/lib/crop";
+import { coverArea, measureRatio, ratioFor, type MeasuredRatio } from "@/lib/crop";
+import { latestOnly } from "@/lib/latest-only";
 import { NO_BANNER, imagePreview, type StyleDraft } from "@/components/studio/drafts";
 import { ImageInput, useImagePicker } from "@/components/studio/image-drop";
 import { Button } from "@/components/ui/button";
@@ -688,10 +689,15 @@ function BannerSection({
 }) {
   const preview = imagePreview(style.banner.image);
   const banner = style.banner;
-  // Older banners have no stored ratio: the editor measures it, saved with the next change.
-  const [measured, setMeasured] = useState<number | null>(null);
+  // Older banners have no stored ratio: the editor measures it, saved with the
+  // next change. Kept with the image it came from, so a replaced photo never
+  // inherits it.
+  const [measured, setMeasured] = useState<MeasuredRatio | null>(null);
+  const ratio = ratioFor(preview, banner.ratio, measured);
+  // Two photos picked quickly: only the later one lands, whichever is measured first.
+  const [picks] = useState(latestOnly);
   const { error, pick } = useImagePicker(BANNER_UPLOAD, (upload) => {
-    void imageRatio(upload).then((uploadRatio) =>
+    void picks.run(imageRatio(upload), (uploadRatio) =>
       onStyle((current) => ({
         ...current,
         // A new photo starts with the usual look, no area chosen.
@@ -708,7 +714,11 @@ function BannerSection({
   function set(patch: Partial<StyleDraft["banner"]>) {
     onStyle((current) => ({
       ...current,
-      banner: { ...current.banner, ratio: current.banner.ratio ?? measured, ...patch },
+      banner: {
+        ...current.banner,
+        ratio: ratioFor(imagePreview(current.banner.image), current.banner.ratio, measured),
+        ...patch,
+      },
     }));
   }
   // Behind the whole page, a mid-tone page color needs a near-solid tint.
@@ -740,21 +750,17 @@ function BannerSection({
           src={preview}
           ratio={banner.ratio}
           crop={banner.crop}
-          defaultCrop={(ratio) =>
-            coverArea(photoFrames(banner, ratio)[0]!.aspect, ratio, 50, banner.focus)
+          defaultCrop={(imageRatio) =>
+            coverArea(photoFrames(banner, imageRatio)[0]!.aspect, imageRatio, 50, banner.focus)
           }
-          frames={
-            (banner.ratio ?? measured) ? photoFrames(banner, (banner.ratio ?? measured)!) : []
-          }
+          frames={ratio ? photoFrames(banner, ratio) : []}
           caption={
             banner.display === "banner"
               ? "The bright area always shows in full; the dashed lines are what a wide screen and a phone show around it."
               : "The bright area always shows in full; the dashed line is the frame above the title."
           }
-          onChange={(crop, ratio) => {
-            setMeasured(ratio);
-            set({ crop, ratio });
-          }}
+          onMeasure={(imageRatio) => setMeasured({ src: preview, ratio: imageRatio })}
+          onChange={(crop, imageRatio) => set({ crop, ratio: imageRatio })}
         />
       ) : preview ? (
         <div className="logo-well relative overflow-hidden p-0">
@@ -839,7 +845,10 @@ function BannerSection({
             </ImageInput>
             <button
               type="button"
-              onClick={() => onStyle((current) => ({ ...current, banner: NO_BANNER }))}
+              onClick={() => {
+                picks.cancel();
+                onStyle((current) => ({ ...current, banner: NO_BANNER }));
+              }}
               className="pressable inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
             >
               <X className="size-4" aria-hidden />
@@ -857,17 +866,13 @@ function BannerSection({
   );
 }
 
-function roundRatio(value: number): number {
-  return Math.round(value * 1000) / 1000;
-}
-
 /** A photo's width over its height, or null when it can't be read. */
 async function imageRatio(src: string): Promise<number | null> {
   try {
     const image = new Image();
     image.src = src;
     await image.decode();
-    return image.naturalHeight > 0 ? roundRatio(image.naturalWidth / image.naturalHeight) : null;
+    return measureRatio(image.naturalWidth, image.naturalHeight);
   } catch {
     return null;
   }
