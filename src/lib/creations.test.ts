@@ -326,54 +326,71 @@ describe("sanitizeContact", () => {
     const saved = sanitizeContact({
       name: "Ada",
       phones: [
-        { label: "mobile", value: "567.345.6789" },
+        { label: "mobile", value: "567.345.6789", country: "US" },
         { label: "work", value: "+1 567 345 6790" },
-        { label: "home", value: "+44 20 7946 0018" },
+        { label: "home", value: "020 7946 0018", country: "gb" },
       ],
     });
     assert.equal(saved.state, "ready");
     if (saved.state !== "ready") return;
-    assert.equal(saved.data.phoneCountry, "US");
     assert.deepEqual(saved.data.phones, [
-      { label: "mobile", value: "(567) 345-6789", tel: "+15673456789" },
-      { label: "work", value: "+1 (567) 345-6790", tel: "+15673456790" },
-      { label: "home", value: "+44 20 7946 0018", tel: "+442079460018" },
+      { label: "mobile", value: "(567) 345-6789", tel: "+15673456789", country: "US" },
+      { label: "work", value: "+1 (567) 345-6790", tel: "+15673456790", country: "US" },
+      { label: "home", value: "+44 20 7946 0018", tel: "+442079460018", country: "GB" },
     ]);
     assert.equal(saved.data.phone, "(567) 345-6789");
-    // A page saved before shows the same way when it's read.
+    // A page saved before (no countries) reads its numbers as US ones.
     const older = JSON.stringify({ name: "Ada", phones: [{ label: "mobile", value: "567 345 6789" }] });
-    assert.equal(parseContactData(older)?.phones[0]?.value, "(567) 345-6789");
-  });
-
-  it("reads numbers without + in the page's country, so Indian numbers stay Indian", () => {
-    const india = sanitizeContact({
-      name: "Asha",
-      phoneCountry: "in",
-      phones: [{ label: "mobile", value: "98765 43210" }],
+    assert.deepEqual(parseContactData(older)?.phones[0], {
+      label: "mobile",
+      value: "(567) 345-6789",
+      tel: "+15673456789",
+      country: "US",
     });
-    assert.equal(india.state, "ready");
-    if (india.state !== "ready") return;
-    assert.equal(india.data.phoneCountry, "IN");
-    assert.deepEqual(india.data.phones, [
-      { label: "mobile", value: "+91 98765 43210", tel: "+919876543210" },
-    ]);
-    // On a US page it can't be a real number, so it's kept as written, never (987) 654-3210.
-    const us = sanitizeContact({ name: "Asha", phones: [{ label: "mobile", value: "98765 43210" }] });
-    assert.equal(us.state === "ready" && us.data.phones[0]?.value, "98765 43210");
-    assert.equal(us.state === "ready" && us.data.phones[0]?.tel, undefined);
   });
 
-  it("works out the number to dial itself, and serves no page from Russia", () => {
+  it("reads each number without + in its own country, so Indian numbers stay Indian", () => {
+    const mixed = sanitizeContact({
+      name: "Asha",
+      phones: [
+        { label: "mobile", value: "98765 43210", country: "IN" },
+        { label: "work", value: "(567) 345-6789", country: "US" },
+      ],
+    });
+    assert.equal(mixed.state, "ready");
+    if (mixed.state !== "ready") return;
+    assert.deepEqual(mixed.data.phones, [
+      { label: "mobile", value: "+91 98765 43210", tel: "+919876543210", country: "IN" },
+      { label: "work", value: "(567) 345-6789", tel: "+15673456789", country: "US" },
+    ]);
+    // With the US picked it can't be a real number: kept as written, never (987) 654-3210.
+    const us = sanitizeContact({ name: "Asha", phones: [{ label: "mobile", value: "98765 43210" }] });
+    assert.deepEqual(us.state === "ready" && us.data.phones[0], {
+      label: "mobile",
+      value: "98765 43210",
+      country: "US",
+    });
+    // The one page-wide country pages briefly stored still reads.
+    const brief = sanitizeContact({ name: "Asha", phoneCountry: "IN", phones: [{ label: "mobile", value: "98765 43210" }] });
+    assert.equal(brief.state === "ready" && brief.data.phones[0]?.value, "+91 98765 43210");
+  });
+
+  it("works out the number and its country itself, and serves no number from Russia", () => {
     const sent = sanitizeContact({
       name: "Ada",
-      phoneCountry: "RU",
-      // An agent can't point the call button somewhere else.
-      phones: [{ label: "mobile", value: "567 345 6789", tel: "+19005550100" } as never],
+      phones: [
+        // An agent can't point the call button somewhere else…
+        { label: "mobile", value: "567 345 6789", tel: "+19005550100", country: "US" } as never,
+        // …or file a number under a country it isn't from.
+        { label: "work", value: "+44 20 7946 0018", country: "IN" },
+        { label: "home", value: "(567) 345-6789", country: "RU" },
+      ],
     });
     assert.equal(sent.state, "ready");
     if (sent.state !== "ready") return;
-    assert.equal(sent.data.phoneCountry, "US");
     assert.equal(sent.data.phones[0]?.tel, "+15673456789");
+    assert.equal(sent.data.phones[1]?.country, "GB");
+    assert.equal(sent.data.phones[2]?.country, "US");
   });
 });
 
@@ -388,7 +405,7 @@ describe("contact pages (lists, links, profiles)", () => {
     });
     const data = parseContactData(stored);
     assert.ok(data);
-    assert.deepEqual(data.phones, [{ label: "mobile", value: "+1 555 0100" }]);
+    assert.deepEqual(data.phones, [{ label: "mobile", value: "+1 555 0100", country: "US" }]);
     assert.deepEqual(data.emails, [{ label: "work", value: "ada@example.com" }]);
     assert.equal(data.phone, "+1 555 0100");
     assert.equal(data.pronouns, "");

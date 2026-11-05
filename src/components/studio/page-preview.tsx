@@ -216,7 +216,6 @@ export function PagePreviewCard({
       note: contactDraft.note,
       address: contactDraft.address,
       phones: contactDraft.phones,
-      phoneCountry: contactDraft.phoneCountry,
       emails: contactDraft.emails,
       links: contactDraft.links.map((row) => ({
         id: row.key,

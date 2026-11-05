@@ -16,3 +16,6 @@ export function useMedia(query: string): boolean {
     () => false,
   );
 }
+
+/** Phones and touch screens get a bottom sheet; mouse screens, a popover. */
+export const SHEET_MEDIA = "(max-width: 639px), (pointer: coarse)";

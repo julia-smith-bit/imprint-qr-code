@@ -16,6 +16,7 @@ import {
 } from "@/lib/creations";
 import type { SocialPlatform } from "@/lib/socials";
 import { sameCrop, type ImageCrop } from "@/lib/crop";
+import { DEFAULT_PHONE_COUNTRY, phoneField } from "@/lib/phone";
 import type {
   ContactCovers,
   EditableCreation,
@@ -134,7 +135,12 @@ export type LinksDraft = StyleDraft & {
   socialsAt: SocialsPosition;
 };
 
-export type PhoneRow = { key: string; label: PhoneLabel; value: string };
+/**
+ * A phone as its field holds it: the number as typed (formatted as its
+ * country writes it), and the country picked beside it. `country` is empty
+ * in a new row (the server renders it too): the studio fills in the browser's guess.
+ */
+export type PhoneRow = { key: string; label: PhoneLabel; value: string; country: string };
 export type EmailRow = { key: string; label: EmailLabel; value: string };
 /** A cover found for an address (bento contact pages), and the address it is for. */
 export type FoundCover = {
@@ -164,11 +170,6 @@ export type ContactDraft = StyleDraft & {
   website: string;
   address: string;
   note: string;
-  /**
-   * The country numbers without "+" are read in ("IN"). Empty in a new draft
-   * (the server renders it too): the studio fills in the browser's guess.
-   */
-  phoneCountry: string;
   phones: PhoneRow[];
   emails: EmailRow[];
   links: ContactLinkRow[];
@@ -227,8 +228,8 @@ export function emptyLinksDraft(): LinksDraft {
   };
 }
 
-export function emptyPhoneRow(key = randomId(ITEM_ID_LENGTH)): PhoneRow {
-  return { key, label: "mobile", value: "" };
+export function emptyPhoneRow(key = randomId(ITEM_ID_LENGTH), country = ""): PhoneRow {
+  return { key, label: "mobile", value: "", country };
 }
 
 export function emptyEmailRow(key = randomId(ITEM_ID_LENGTH)): EmailRow {
@@ -248,7 +249,6 @@ export function emptyContactDraft(): ContactDraft {
     website: "",
     address: "",
     note: "",
-    phoneCountry: "",
     // Fixed keys for the first rows, like the first link row (server render).
     phones: [emptyPhoneRow("phone001")],
     emails: [emptyEmailRow("email001")],
@@ -357,8 +357,11 @@ function contactInput(draft: ContactDraft): ContactInput {
     websiteRatio: draft.websiteCover.ratio ?? undefined,
     address: draft.address,
     note: draft.note,
-    phoneCountry: draft.phoneCountry || undefined,
-    phones: draft.phones.map(({ label, value }) => ({ label, value })),
+    phones: draft.phones.map(({ label, value, country }) => ({
+      label,
+      value,
+      country: country || undefined,
+    })),
     emails: draft.emails.map(({ label, value }) => ({ label, value })),
     links: draft.links.map((row) => ({
       id: row.key,
@@ -735,11 +738,15 @@ export function draftsFromCreation(
       website: contact.website,
       address: contact.address,
       note: contact.note,
-      phoneCountry: contact.phoneCountry,
-      // Always one phone and one email row to type into.
+      // Always one phone and one email row to type into. Saved numbers go
+      // back in their fields as their country writes them at home.
       phones:
         contact.phones.length > 0
-          ? contact.phones.map(({ label, value }) => ({ ...emptyPhoneRow(), label, value }))
+          ? contact.phones.map((phone) => ({
+              ...emptyPhoneRow(),
+              label: phone.label,
+              ...phoneField(phone, DEFAULT_PHONE_COUNTRY),
+            }))
           : [emptyPhoneRow()],
       emails:
         contact.emails.length > 0

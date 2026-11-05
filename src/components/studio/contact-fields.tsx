@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { GripVertical, ImagePlus, Plus, RefreshCw, X } from "lucide-react";
 import { AdjustAreaButton, CropEditor } from "@/components/studio/crop-editor";
 import { useFindCover } from "@/components/studio/find-cover";
@@ -8,15 +8,8 @@ import { imageSrc } from "@/lib/images";
 import { DropLine, MoveAnnouncer, PositionPicker } from "@/components/studio/position-picker";
 import { useDragReorder, useMoveFeedback } from "@/components/studio/use-drag-reorder";
 import { moveItem, positionOptions, shortLabel } from "@/lib/reorder";
-import {
-  PHONE_COUNTRIES,
-  callingCode,
-  cleanPhoneCountry,
-  formatPhone,
-  guessPhoneCountry,
-  rereadPhone,
-  type CountryCode,
-} from "@/lib/phone";
+import { PhoneField } from "@/components/studio/phone-field";
+import { cleanPhoneCountry, guessPhoneCountry } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -91,20 +84,26 @@ export function ContactFields({
   const urlId = useId();
   const addressId = useId();
   const noteId = useId();
-  const phoneCountryId = useId();
 
   function set<K extends keyof ContactDraft>(key: K, value: ContactDraft[K]) {
     onChange((current) => ({ ...current, [key]: value }));
   }
 
-  // A new page reads local numbers in the creator's own country, guessed from
-  // the browser (here, not in the draft's defaults: the server renders those).
-  const phoneCountry = cleanPhoneCountry(draft.phoneCountry);
+  // A new number starts in the country of the numbers above it, or the
+  // creator's own, guessed from the browser (here, not in the draft's
+  // defaults: the server renders those).
+  const needsCountry = draft.phones.some((row) => !row.country);
   useEffect(() => {
-    if (draft.phoneCountry) return;
-    const guess = guessPhoneCountry(navigator.languages ?? [navigator.language]);
-    onChange((current) => (current.phoneCountry ? current : { ...current, phoneCountry: guess }));
-  }, [draft.phoneCountry, onChange]);
+    if (!needsCountry) return;
+    onChange((current) => {
+      const known = current.phones.find((row) => row.country)?.country;
+      const country = known || guessPhoneCountry(navigator.languages ?? [navigator.language]);
+      return {
+        ...current,
+        phones: current.phones.map((row) => (row.country ? row : { ...row, country })),
+      };
+    });
+  }, [needsCountry, onChange]);
 
   const hasPhoto = Boolean(imagePreview(draft.photo));
   const hasLogo = Boolean(imagePreview(draft.logo));
@@ -251,20 +250,6 @@ export function ContactFields({
         title="Phones & emails"
         summary={reach.length ? reach.join(" · ") : "None yet"}
       >
-      <PhoneCountryPicker
-        id={phoneCountryId}
-        value={phoneCountry}
-        onChange={(country) =>
-          onChange((current) => ({
-            ...current,
-            phoneCountry: country,
-            phones: current.phones.map((row) => ({
-              ...row,
-              value: rereadPhone(row.value, cleanPhoneCountry(current.phoneCountry), country),
-            })),
-          }))
-        }
-      />
       <TypedRows
         title="Phone"
         rows={draft.phones}
@@ -273,7 +258,22 @@ export function ContactFields({
         maxLength={PHONE_MAX}
         inputType="tel"
         autoComplete="tel"
-        format={(value) => formatPhone(value, phoneCountry).display}
+        renderField={(row, field) => (
+          <PhoneField
+            {...field}
+            value={row.value}
+            country={cleanPhoneCountry(row.country)}
+            maxLength={PHONE_MAX}
+            onChange={(patch) =>
+              onChange((current) => ({
+                ...current,
+                phones: current.phones.map((phone) =>
+                  phone.key === row.key ? { ...phone, ...patch } : phone,
+                ),
+              }))
+            }
+          />
+        )}
         onAdd={() =>
           onChange((current) => ({ ...current, phones: [...current.phones, emptyPhoneRow()] }))
         }
@@ -400,53 +400,8 @@ export function ContactFields({
   );
 }
 
-/**
- * The country numbers without "+" are read in. Named in English, with the
- * calling code, so "India (+91)" is easy to find and to check.
- */
-function PhoneCountryPicker({
-  id,
-  value,
-  onChange,
-}: {
-  id: string;
-  value: CountryCode;
-  onChange: (country: CountryCode) => void;
-}) {
-  const options = useMemo(() => {
-    const names = new Intl.DisplayNames(["en"], { type: "region" });
-    return PHONE_COUNTRIES.map((country) => ({
-      country,
-      label: `${names.of(country) ?? country} (${callingCode(country)})`,
-    })).sort((a, b) => a.label.localeCompare(b.label, "en"));
-  }, []);
-  const hintId = `${id}-hint`;
-  return (
-    <div className="flex flex-col gap-2">
-      <Label htmlFor={id}>Country for local numbers</Label>
-      <select
-        id={id}
-        value={value}
-        aria-describedby={hintId}
-        onChange={(event) => onChange(cleanPhoneCountry(event.target.value))}
-        className={SELECT_CLASS}
-      >
-        {options.map((option) => (
-          <option key={option.country} value={option.country}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      <p id={hintId} className="text-xs text-muted-foreground">
-        Numbers without a + are read as this country&apos;s. For another country, start with + and
-        its code.
-      </p>
-    </div>
-  );
-}
-
 /** Phones or emails: each with a type, up to the plan's limit. */
-function TypedRows({
+function TypedRows<Row extends { key: string; label: string; value: string }>({
   title,
   rows,
   labels,
@@ -454,20 +409,20 @@ function TypedRows({
   maxLength,
   inputType,
   autoComplete,
-  format,
+  renderField,
   onAdd,
   onUpdate,
   onRemove,
 }: {
   title: "Phone" | "Email";
-  rows: readonly { key: string; label: string; value: string }[];
+  rows: readonly Row[];
   labels: readonly string[];
   max: number;
   maxLength: number;
   inputType: "tel" | "email";
   autoComplete: string;
-  /** Tidies a value once the field is left (phones: the house style). */
-  format?: (value: string) => string;
+  /** Draws the value's field instead of a plain input (phones: the country and the number). */
+  renderField?: (row: Row, field: { id: string; label: string; autoComplete: string }) => ReactNode;
   onAdd: () => void;
   onUpdate: (key: string, patch: { label?: string; value?: string }) => void;
   onRemove: (key: string) => void;
@@ -484,7 +439,14 @@ function TypedRows({
         return (
           <div
             key={row.key}
-            className="grid grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_auto] items-end gap-2"
+            className={cn(
+              "grid items-end gap-2",
+              // A number with its country needs the row's width on a phone:
+              // the type and Remove sit above it there.
+              renderField
+                ? "grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_auto]"
+                : "grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_auto]",
+            )}
           >
             <div className="flex flex-col gap-2">
               <Label htmlFor={typeId} className="sr-only">
@@ -503,23 +465,29 @@ function TypedRows({
                 ))}
               </select>
             </div>
-            <div className="flex flex-col gap-2">
+            <div
+              className={cn(
+                "flex flex-col gap-2",
+                renderField && "order-last col-span-2 sm:order-none sm:col-span-1",
+              )}
+            >
               <Label htmlFor={valueId}>{name}</Label>
-              <Input
-                id={valueId}
-                type={inputType}
-                value={row.value}
-                maxLength={maxLength}
-                onChange={(event) => onUpdate(row.key, { value: event.target.value })}
-                onBlur={(event) => {
-                  // Formatted once typing is done, never under the cursor.
-                  const tidy = format?.(event.target.value);
-                  if (tidy !== undefined && tidy !== event.target.value) {
-                    onUpdate(row.key, { value: tidy });
-                  }
-                }}
-                autoComplete={index === 0 ? autoComplete : "off"}
-              />
+              {renderField ? (
+                renderField(row, {
+                  id: valueId,
+                  label: name,
+                  autoComplete: index === 0 ? autoComplete : "off",
+                })
+              ) : (
+                <Input
+                  id={valueId}
+                  type={inputType}
+                  value={row.value}
+                  maxLength={maxLength}
+                  onChange={(event) => onUpdate(row.key, { value: event.target.value })}
+                  autoComplete={index === 0 ? autoComplete : "off"}
+                />
+              )}
             </div>
             <button
               type="button"

@@ -8,3 +8,4 @@ dist
 .playwright-mcp
 .node_modules.lock
 public/emoji
+public/flags

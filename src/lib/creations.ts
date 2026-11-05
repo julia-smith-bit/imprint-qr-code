@@ -103,6 +103,8 @@ export type ContactPhone = {
   value: string;
   /** The number to dial, E.164 ("+15673456789"); absent when it couldn't be read. */
   tel?: string;
+  /** The country it belongs to (ISO 3166, "IN"): its flag in the studio. */
+  country: CountryCode;
 };
 export type ContactEmail = { label: EmailLabel; value: string };
 /**
@@ -141,8 +143,6 @@ export type ContactData = {
   note: string;
   /** Up to three lines, shown with "Open in Maps". */
   address: string;
-  /** The country numbers without "+" are read in (ISO 3166, "US", "IN"). */
-  phoneCountry: CountryCode;
   phones: ContactPhone[];
   emails: ContactEmail[];
   links: ContactLink[];
@@ -408,7 +408,6 @@ export type ContactSanitize =
 export type ContactInput = Partial<
   Omit<
     ContactData,
-    | "phoneCountry"
     | "phones"
     | "emails"
     | "links"
@@ -421,9 +420,10 @@ export type ContactInput = Partial<
     | "photoRatio"
   >
 > & {
+  /** Each number's country, for numbers without "+"; `tel` sent in is ignored (worked out). */
+  phones?: readonly { label?: unknown; value?: unknown; country?: unknown }[];
+  /** The one country for every number, as pages briefly stored it. */
   phoneCountry?: unknown;
-  /** A `tel` sent in is ignored: it's always worked out from the number. */
-  phones?: readonly { label?: unknown; value?: unknown }[];
   emails?: readonly { label?: unknown; value?: unknown }[];
   links?: readonly {
     id?: unknown;
@@ -478,17 +478,19 @@ export function sanitizeContact(input: ContactInput, options: SanitizeOptions = 
   // Pages saved before the lists: one phone, one email.
   const phoneRows = Array.isArray(input.phones)
     ? input.phones
-    : [{ label: "mobile", value: input.phone ?? "" }];
+    : [{ label: "mobile", value: input.phone ?? "", country: undefined }];
   const emailRows = Array.isArray(input.emails)
     ? input.emails
     : [{ label: "work", value: input.email ?? "" }];
 
   // Numbers are written the same way on every save (the studio or an agent)
   // and every read (pages saved before): lib/phone.ts.
-  const phoneCountry = cleanPhoneCountry(input.phoneCountry);
   const phones: ContactPhone[] = [];
   for (const row of phoneRows) {
-    const { display: value, tel } = formatPhone(cleanLabel(String(row?.value ?? "")), phoneCountry);
+    const given = cleanPhoneCountry(row?.country ?? input.phoneCountry);
+    const formatted = formatPhone(cleanLabel(String(row?.value ?? "")), given);
+    const { display: value, tel } = formatted;
+    const country = formatted.country ?? given;
     if (!value) continue;
     if (value.length > PHONE_MAX || !PHONE.test(value)) {
       if (reading) continue;
@@ -498,7 +500,7 @@ export function sanitizeContact(input: ContactInput, options: SanitizeOptions = 
       if (reading) continue;
       return fail(`Use at most ${entitlements.maxPhones} phone numbers.`);
     }
-    phones.push({ label: oneOf(PHONE_LABELS, row?.label, "mobile"), value, ...(tel ? { tel } : {}) });
+    phones.push({ label: oneOf(PHONE_LABELS, row?.label, "mobile"), value, ...(tel ? { tel } : {}), country });
   }
 
   const emails: ContactEmail[] = [];
@@ -600,7 +602,6 @@ export function sanitizeContact(input: ContactInput, options: SanitizeOptions = 
       jobTitle,
       note,
       address,
-      phoneCountry,
       phones,
       emails,
       links,

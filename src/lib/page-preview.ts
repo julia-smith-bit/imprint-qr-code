@@ -212,9 +212,8 @@ export function contactPreview(input: {
   jobTitle?: string;
   note?: string;
   address?: string;
-  phones?: readonly { label: string; value: string }[];
-  /** The country numbers without "+" are read in (the page's setting). */
-  phoneCountry?: string;
+  /** `country`: the one picked beside the number (numbers without "+" are read in it). */
+  phones?: readonly { label: string; value: string; country?: string }[];
   emails?: readonly { label: string; value: string }[];
   links?: readonly { id?: string; label: string; url: string; cover?: PreviewCover | null }[];
   socials?: readonly PreviewSocial[];
@@ -228,11 +227,11 @@ export function contactPreview(input: {
   const name = cleanLabel(input.name).slice(0, NAME_MAX);
   const rawWebsite = input.website.trim();
   // Formatted as saving formats them, so the preview shows what the page will.
-  const phoneCountry = cleanPhoneCountry(input.phoneCountry);
   const phones = (input.phones ?? [{ label: "mobile", value: input.phone ?? "" }])
     .map((row) => {
-      const { display, tel } = formatPhone(cleanLabel(row.value), phoneCountry);
-      return { label: row.label, value: display, ...(tel ? { tel } : {}) };
+      const given = cleanPhoneCountry("country" in row ? row.country : undefined);
+      const { display, tel, country } = formatPhone(cleanLabel(row.value), given);
+      return { label: row.label, value: display, ...(tel ? { tel } : {}), country: country ?? given };
     })
     .filter((row) => row.value)
     .slice(0, LIMITS.maxPhones);
