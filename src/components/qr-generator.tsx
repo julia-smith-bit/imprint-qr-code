@@ -665,13 +665,28 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     else setContactBackup(null);
   }
 
-  /** Save & leave (or & start over): every tab with edits. */
+  /**
+   * Save & leave: every tab with edits. A blank page that was never saved has
+   * nothing to keep, so it can't hold up leaving. If a tab that isn't showing
+   * can't be saved, open it: that's where the reason is.
+   */
   async function saveAll(): Promise<boolean> {
-    const results = await Promise.all([
-      linksSave.dirty ? linksSave.save() : true,
-      contactSave.dirty ? contactSave.save() : true,
-    ]);
-    return results.every(Boolean);
+    const tabs = [
+      { kind: "links" as const, save: linksSave },
+      { kind: "vcard" as const, save: contactSave },
+    ];
+    const results = await Promise.all(
+      tabs.map(async (tab) => ({
+        kind: tab.kind,
+        saved: !tab.save.dirty || tab.save.blankNew || (await tab.save.save()),
+      })),
+    );
+    const failed = results.filter((result) => !result.saved).map((result) => result.kind);
+    if (failed.length > 0 && !failed.some((failedKind) => failedKind === kind)) {
+      setKind(failed[0]!);
+      setFormTab("content");
+    }
+    return failed.length === 0;
   }
   // A page is ready to save but there's no account (or no username) yet.
   const claimMode =
