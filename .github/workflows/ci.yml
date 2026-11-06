@@ -1,7 +1,6 @@
 # Every pull request and every push to main: the checks that need no
 # deployment or secrets (plans/infrastructure.md §6.2, steps 1–4, 5 and 9).
-# Previews, migration branches and end-to-end tests come with the Cloudflare
-# move. Make "Typecheck, lint, test, build" a required check on main.
+# deploy.yml takes over once these pass on main. Make "Typecheck, lint, test, build" a required check on main.
 name: CI
 
 on:
@@ -54,10 +53,11 @@ jobs:
       - name: Test
         run: npm test
 
-      # The production build, as Netlify makes it. Without DATABASE_URL the
-      # migrate step skips; Netlify applies migrations itself on deploy.
+      # The Worker build, for staging (needs no Cloudflare account).
       - name: Build
         run: npm run build
+        env:
+          CLOUDFLARE_ENV: staging
 
       # What a QR scan downloads stays free of the studio's phone library and
       # search list, and the flags and emoji data made it into the build.

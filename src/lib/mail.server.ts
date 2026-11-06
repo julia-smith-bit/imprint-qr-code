@@ -24,11 +24,9 @@ export function emailFeaturesEnabled(): boolean {
   return mailMode() !== "off";
 }
 
-/** Where links in emails point: the configured public site, else this request's origin. */
+/** Where links in emails point: the studio, else this request's origin. */
 export function siteOrigin(): string {
-  const configured =
-    readEnv("VITE_PUBLIC_SITE_URL") ??
-    (import.meta.env.VITE_PUBLIC_SITE_URL as string | undefined);
+  const configured = readEnv("IMPRINT_STUDIO_URL");
   if (configured) {
     try {
       return new URL(configured).origin;

@@ -99,6 +99,7 @@ import { StudioDock } from "@/components/studio/studio-dock";
 import { LIVE_CHAPTER, STUDIO_CHAPTER } from "@/components/tours/chapters";
 import { useTourChapter } from "@/components/tours/use-tour-chapter";
 import { panelId, tabId, type FormTab } from "@/components/studio/studio-tabs";
+import { publicOriginFrom } from "@/lib/hosts";
 
 const DEFAULT_CONTENT = "https://example.com";
 const DEFAULT_FG = "#1A1814";
@@ -124,8 +125,7 @@ function foldLoadedCards(draft: { items?: { key: string }[]; links?: { key: stri
 
 /** Where scanned codes should land: the deployed site, never a dev host. */
 function publicOrigin(): string {
-  const configured = import.meta.env.VITE_PUBLIC_SITE_URL as string | undefined;
-  return configured?.trim().replace(/\/+$/, "") || window.location.origin;
+  return publicOriginFrom(window.location.origin);
 }
 
 function isLocalOrigin(origin: string): boolean {

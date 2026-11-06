@@ -14,6 +14,7 @@ export default tseslint.config(
       ".vercel/**",
       ".nitro/**",
       ".netlify/**",
+      ".wrangler/**",
       ".tanstack/**",
       // Other Claude sessions' checkouts (.claude/worktrees), not this one's code.
       ".claude/**",

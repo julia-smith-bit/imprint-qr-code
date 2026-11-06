@@ -56,7 +56,7 @@ function tag(run: (text: string, values: unknown[]) => Promise<{ rows: unknown[]
 /** A fresh database with every migration applied, as production has. */
 async function database() {
   const db = new PGlite();
-  const dir = new URL("../../netlify/database/migrations/", import.meta.url);
+  const dir = new URL("../../db/migrations/", import.meta.url);
   for (const file of (await readdir(dir)).filter((f) => f.endsWith(".sql")).sort()) {
     await db.exec(await readFile(new URL(file, dir), "utf8"));
   }

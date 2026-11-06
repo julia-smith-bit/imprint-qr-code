@@ -19,10 +19,11 @@ async function serveVCard(id: string): Promise<Response> {
   // The photo travels inside the card; contacts apps read JPEG and PNG.
   let photo: { mime: "image/jpeg" | "image/png"; base64: string } | undefined;
   if (contact.photoImageId) {
-    const images = await sql<{ bytes: Uint8Array }>`
-      select bytes from images where id = ${contact.photoImageId} and creation_id = ${id}
+    const rows = await sql<{ id: string }>`
+      select id from images where id = ${contact.photoImageId} and creation_id = ${id}
     `;
-    const bytes = images[0]?.bytes;
+    const { images } = await import("@/lib/image-store.server");
+    const bytes = rows[0] ? await (await images()).get(rows[0].id) : null;
     const mime = bytes ? sniffImageMime(bytes) : null;
     if (bytes && (mime === "image/jpeg" || mime === "image/png")) {
       photo = { mime, base64: Buffer.from(bytes).toString("base64") };

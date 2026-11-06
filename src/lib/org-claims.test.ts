@@ -37,7 +37,7 @@ function tag(run: (text: string, values: unknown[]) => Promise<{ rows: unknown[]
   }) as SqlTag;
 }
 
-const MIGRATIONS = new URL("../../netlify/database/migrations/", import.meta.url);
+const MIGRATIONS = new URL("../../db/migrations/", import.meta.url);
 
 /** Applies the migration files `pick` keeps, in order. */
 async function migrate(db: PGlite, pick: (file: string) => boolean = () => true) {

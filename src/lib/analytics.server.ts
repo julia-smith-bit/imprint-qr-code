@@ -5,7 +5,7 @@ import {
   SHARE_LABEL,
   SHARE_PREFIX,
   isBot,
-  parseNetlifyGeo,
+  requestGeo,
   parseUserAgent,
   sanitizeEvent,
 } from "@/lib/analytics";
@@ -94,7 +94,7 @@ export async function recordEvent(request: Request, body: unknown): Promise<void
     // no usable session: a visitor like any other
   }
 
-  const geo = parseNetlifyGeo(request.headers);
+  const geo = requestGeo(request);
   const agent = parseUserAgent(userAgent);
   const visitor = visitorHash(hashSecret(), now, event.creationId, ip, userAgent);
 

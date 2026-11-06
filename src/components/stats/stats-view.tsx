@@ -52,6 +52,7 @@ import {
 import type { CreationKind } from "@/lib/creations";
 import { linkHost } from "@/lib/creations";
 import { cn } from "@/lib/utils";
+import { publicOriginFrom } from "@/lib/hosts";
 
 // Recharts loads with the panel, never with the My creations list.
 const TrendChart = lazy(() =>
@@ -96,8 +97,7 @@ const ACTIONS: Record<ContactAction, { label: string; Icon: ElementType }> = {
 
 /** Where shared links point: the deployed site, never a dev host. */
 function publicOrigin(): string {
-  const configured = import.meta.env.VITE_PUBLIC_SITE_URL as string | undefined;
-  return configured?.trim().replace(/\/+$/, "") || window.location.origin;
+  return publicOriginFrom(window.location.origin);
 }
 
 function errorText(error: unknown, fallback: string): string {

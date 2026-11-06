@@ -2,41 +2,53 @@ import { createFileRoute } from "@tanstack/react-router";
 import { isImageId, sniffImageMime } from "@/lib/images";
 
 /**
- * Stored logos and link covers. Ids are random and an image is never edited
- * in place (a replacement gets a new id), so responses cache forever.
+ * Stored logos and link covers. Ids are random and an image is never edited in
+ * place (a replacement gets a new id). A hit in Cloudflare's edge cache touches
+ * neither Postgres nor R2. Cached for a day, not forever, so a deleted image
+ * can't outlive its page by more than that.
  */
-async function serveImage(id: string): Promise<Response> {
+async function serveImage(id: string, request: Request): Promise<Response> {
   if (!isImageId(id)) return new Response("Not found", { status: 404 });
-  const { getSql } = await import("@/lib/db");
-  const sql = await getSql();
-  const rows = await sql<{ bytes: Uint8Array }>`
-    select bytes from images where id = ${id}
-  `;
-  const bytes = rows[0]?.bytes;
-  // Re-sniff on the way out: the stored MIME is never trusted on its own.
-  const mime = bytes ? sniffImageMime(bytes) : null;
-  if (!bytes || !mime) {
-    return new Response("Not found", {
+  const notFound = () =>
+    new Response("Not found", {
       status: 404,
       headers: { "Cache-Control": "no-store" },
     });
-  }
-  return new Response(new Uint8Array(bytes), {
+
+  // Per host: the policy below makes an image same-origin only.
+  const cacheKey = new Request(`${new URL(request.url).origin}/i/${id}`);
+  const cached = await caches.default.match(cacheKey);
+  if (cached) return new Response(cached.body, cached);
+
+  const { getSql } = await import("@/lib/db");
+  const sql = await getSql();
+  // The row says whether the image exists. Its bytes alone don't.
+  const rows = await sql<{ id: string }>`select id from images where id = ${id}`;
+  if (!rows[0]) return notFound();
+  const { images } = await import("@/lib/image-store.server");
+  const bytes = await (await images()).get(id);
+  // Re-sniff on the way out: the stored MIME is never trusted on its own.
+  const mime = bytes ? sniffImageMime(bytes) : null;
+  if (!bytes || !mime) return notFound();
+
+  const response = new Response(new Uint8Array(bytes), {
     status: 200,
     headers: {
       "Content-Type": mime,
-      "Cache-Control": "public, max-age=31536000, immutable",
+      "Cache-Control": "public, max-age=86400",
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'none'; sandbox",
       "Cross-Origin-Resource-Policy": "same-origin",
     },
   });
+  await caches.default.put(cacheKey, response.clone());
+  return response;
 }
 
 export const Route = createFileRoute("/i/$id")({
   server: {
     handlers: {
-      GET: async ({ params }) => serveImage(params.id),
+      GET: async ({ params, request }) => serveImage(params.id, request),
     },
   },
 });

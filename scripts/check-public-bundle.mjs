@@ -18,8 +18,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
-const dist = process.argv[2] ?? "dist";
-const assets = join(dist, "assets");
+const dist = process.argv[2] ?? join("dist", "client");
+const assets = join(dist, "_app");
 
 /** Text only the studio's code contains, and what it is. */
 const STUDIO_ONLY = [

@@ -94,11 +94,27 @@ async function insertImage(
   image: { bytes: Uint8Array; mime: string },
 ): Promise<string> {
   const id = randomId(IMAGE_ID_LENGTH);
-  await sql`
-    insert into images (id, library_id, creation_id, mime, bytes)
-    values (${id}, ${libraryId}, ${creationId}, ${image.mime}, ${Buffer.from(image.bytes)})
-  `;
+  const { images } = await import("@/lib/image-store.server");
+  const store = await images();
+  // Bytes first: a row always means the image can be served. If the row fails,
+  // nothing points at the object, so take it back out.
+  const { sizeBytes, sha256 } = await store.put(id, image.bytes, image.mime);
+  try {
+    await sql`
+      insert into images (id, library_id, creation_id, mime, stored_in, size_bytes, sha256)
+      values (${id}, ${libraryId}, ${creationId}, ${image.mime}, 'r2', ${sizeBytes}, ${sha256})
+    `;
+  } catch (error) {
+    await store.remove([id]);
+    throw error;
+  }
   return id;
+}
+
+async function removeImageObjects(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const { images } = await import("@/lib/image-store.server");
+  await (await images()).remove(ids);
 }
 
 /** Something with an address and a cover found for it (a link, a contact's website). */
@@ -487,14 +503,17 @@ export const saveCreation = createServerFn({ method: "POST" })
         await sql`
           delete from images where creation_id = ${id} and id = any(${added}::text[])
         `;
+        await removeImageObjects(added);
       }
       throw new Error(CONFLICT_MESSAGE);
     }
     // Drop images this creation no longer shows (replaced or removed).
-    await sql`
+    const dropped = await sql<{ id: string }>`
       delete from images
       where creation_id = ${id} and not (id = any(${referenced}::text[]))
+      returning id
     `;
+    await removeImageObjects(dropped.map((row) => row.id));
 
     return {
       id,
@@ -748,10 +767,16 @@ export const deleteCreation = createServerFn({ method: "POST" })
     if (!current) throw new Error(LOCKED_MESSAGE);
     if (!isCreationId(data.id)) throw new Error("This page doesn't exist.");
     const sql = await db();
-    // Images go with it (images.creation_id cascades).
+    // Images go with it: the rows cascade, the bytes have to be listed first.
+    const imageRows = await sql<{ id: string }>`
+      select images.id from images
+      join creations on creations.id = images.creation_id
+      where creations.id = ${data.id} and creations.library_id = ${current.libraryId}
+    `;
     await sql`
       delete from creations
       where id = ${data.id} and library_id = ${current.libraryId}
     `;
+    await removeImageObjects(imageRows.map((row) => row.id));
     return { ok: true };
   });

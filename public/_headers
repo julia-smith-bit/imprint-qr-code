@@ -1,0 +1,4 @@
+# The emoji picker's data (scripts/static-assets.mjs): cached a day, then
+# rechecked by ETag.
+/emoji/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800

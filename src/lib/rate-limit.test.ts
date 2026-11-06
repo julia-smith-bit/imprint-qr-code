@@ -27,21 +27,16 @@ describe("allowRequest", () => {
 });
 
 describe("clientKey", () => {
-  it("uses the first forwarded address", () => {
-    const request = new Request("http://example.com", {
-      headers: { "x-forwarded-for": " 8.8.8.8, 1.1.1.1" },
-    });
-    assert.equal(clientKey(request), "8.8.8.8");
+  it("uses the address Cloudflare saw", () => {
+    const request = new Request("http://x", { headers: { "cf-connecting-ip": "9.9.9.9" } });
+    assert.equal(clientKey(request), "9.9.9.9");
   });
 
-  it("prefers the address Netlify saw over a spoofable forwarded header", () => {
-    const request = new Request("http://example.com", {
-      headers: {
-        "x-forwarded-for": "6.6.6.6",
-        "x-nf-client-connection-ip": "9.9.9.9",
-      },
+  it("ignores addresses a client can send itself", () => {
+    const request = new Request("http://x", {
+      headers: { "x-forwarded-for": "6.6.6.6", "x-real-ip": "7.7.7.7" },
     });
-    assert.equal(clientKey(request), "9.9.9.9");
+    assert.equal(clientKey(request), "local");
   });
 });
 
@@ -49,7 +44,7 @@ describe("allowRequestDb", () => {
   async function database() {
     const db = new PGlite();
     for (const file of ["0004_creations.sql", "0005_accounts.sql"]) {
-      const url = new URL(`../../netlify/database/migrations/${file}`, import.meta.url);
+      const url = new URL(`../../db/migrations/${file}`, import.meta.url);
       await db.exec(await readFile(url, "utf8"));
     }
     const sql = async <T,>(strings: TemplateStringsArray, ...values: unknown[]) => {

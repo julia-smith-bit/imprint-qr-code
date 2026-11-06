@@ -7,7 +7,7 @@
  * existing name. Hyphens and underscores are only decoration: `usernameKey`
  * drops them, and the key is unique, so "john-doe", "john_doe" and "johndoe"
  * are one name. Keep the shapes in sync with the `libraries_username_shape`
- * check in netlify/database/migrations/0015_username_format.sql.
+ * check in db/migrations/0015_username_format.sql.
  */
 export const USERNAME_MIN = 3;
 export const USERNAME_MAX = 30;
