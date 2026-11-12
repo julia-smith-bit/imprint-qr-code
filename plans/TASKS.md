@@ -58,7 +58,7 @@ Each item says where Claude checked it: **local** (dev server + Docker database)
 
 - [~] **Contact pages are never indexed.** `/c/<id>` carries `<meta name="robots" content="noindex, nofollow">`, and the Worker adds `X-Robots-Tag: noindex` to `/c/` and `/api/vcard/` on every host (`src/routes/c/$id.tsx`, `neverIndexed` in `src/lib/hosts.ts`, `src/server.ts`). *Checked: local, staging (page and vCard).*
 - [~] **Missing pages return a real 404.** Missing `/l/` and `/c/` pages throw `notFound()`, and any unknown address in the app gets a friendly "This page is not here" page (`src/components/not-found-page.tsx`). Every 404 also carries `noindex` and `Cache-Control: no-store`. *Checked: local, staging.*
-- [~] **IPs are hashed in stored rate-limit keys.** A keyed hash with label `imprint-ip` under the pepper (`src/lib/ip-hash.ts`, `src/lib/client-key.server.ts`), used by every limit stored in `rate_limits` (sign-up, unlock, recovery, username checks, analytics…). Two limits are kept only in memory and never stored, so they still use the IP: QR downloads and the studio's save burst limit. *Checked: local (the `rate_limits` table holds only hashes). Staging: not checked, because Claude has no access to the staging database. Same code, so expected to match.*
+- [~] **IPs are hashed in stored rate-limit keys.** A keyed hash with label `imprint-ip` under the pepper (`src/lib/ip-hash.ts`, `src/lib/client-key.server.ts`), used by every limit stored in `rate_limits` (sign-up, unlock, recovery, username checks, analytics…). Two limits are kept only in memory and never stored, so they still use the IP: QR downloads and the studio's save burst limit. *Checked: local, and staging on 11 Nov 2026 once Claude had the staging database address (the `rate_limits` keys hold hashes, no IPs).*
 - [~] **Recovery key at sign-up.** `createAccount` makes the account, passcode and recovery key in one transaction (`insertAccount` in `src/lib/account-security.ts`). The studio shows the passcode, then the recovery key, each with its own copy, download and "I saved it" box. Recent activity shows "New recovery key made". Tour copy updated to match. *Checked: local, staging (`@smoke-nov11`).*
   - *Different from the plan:* two screens, one after the other, instead of one screen with one checkbox. It reuses the recovery flow's screens, and keeps the two secrets apart.
 - [~] **Lock-screen polish.** The device remembers the username and session end (`identicuz-last-account`, never the passcode). The unlock form then says "Welcome back, @name", fills in the username, adds "Your 7-day session ended." when it ran out, and offers "Not you?". Lock on this device forgets it (`src/lib/last-account.ts`, `src/routes/library.tsx`). *Checked: local, staging (Lock forgets, unlock remembers, expired greeting, "Not you?" clears).*
@@ -97,7 +97,7 @@ Nothing here is code. Without it, email recovery, alerts, the company-name claim
 
 ## Session 3 — 11 Nov 2026: username registry and account states (migration 0019)
 
-Master plan phase 3, database half. Built on `cloudflare-port` on top of session 1's commit `0ca91c5`. **Committed as `dfb8a33` and pushed to GitHub** (11 Nov 2026). **Not on staging or production yet.** Checked locally only (unit tests, PGlite, and the dev server on the Docker database with 0019 applied).
+Master plan phase 3, database half. **Committed as `dfb8a33`, merged into `main` (PR #12), migration 0019 applied to the staging database, and deployed to staging as `f704c015`** (11 Nov 2026). **Not on production yet.** Checked locally and on staging.
 
 - [~] **Migration `db/migrations/0019_usernames_and_states.sql`** (additive only):
   - `libraries`: `erase_after`, `suspended_at`, `suspended_reason`, `last_active_at`, `home_creation_id`, `home_indexable`
@@ -121,10 +121,14 @@ Master plan phase 3, database half. Built on `cloudflare-port` on top of session
   - *Known gap until session 5:* an image already in Cloudflare's edge cache keeps being served for up to a day after a suspension, because a cache hit never reaches the database. Session 5's cache purge closes it.
 - [~] **State tests:** every combination of `erase_after` and `suspended_at` against every public reader, plus the Home trigger, codes, the admin log and the new kinds (`src/lib/usernames-and-states.test.ts`, 22 tests).
 - [~] **Commit session 3:** `dfb8a33` on `cloudflare-port`, pushed to GitHub, 11 Nov 2026.
-- [ ] **Run 0019 on staging, deploy, and check there**, through the GitHub Deploy workflow (it migrates first, then deploys). In progress, 11 Nov 2026:
+- [~] **Run 0019 on staging, deploy, and check there** (11 Nov 2026):
   - [x] Netlify auto-publishing locked for the old `imprint-qr` site, so merging into `main` can't replace it (done by you, 11 Nov 2026).
-  - [ ] Pull request `cloudflare-port` → `main`: you open and merge it (the GitHub connector here has no access to the private repo).
-  - [ ] CI passes on `main`, then the Deploy workflow migrates the staging Neon database and deploys staging.
+  - [x] Pull request `cloudflare-port` → `main`: #12, merged by you at 22:31 on 11 Nov 2026 (`ce09bdb`). `main` now has the Cloudflare workflows and no Netlify files.
+  - [~] **Migration 0019 applied to the staging database by Claude from this computer, at your request** (22:40), after the Deploy workflow hadn't migrated it within about 10 minutes of the merge. Database: Postgres 18.6, now 14 migrations applied, 0 pending; both existing accounts got registry rows and history, 8 brand names reserved, `rate_limits` cleared.
+  - [~] **Deployed to staging by Claude** as `f704c015` (same code as `main`).
+  - [~] **Checked on staging:** new sign-up `@smoke-s3-nov11` showed both secrets, owns its registry row, has its `assigned` history, recovery key and `active` state, and its contact page answers 200; the picker says "taken" for `smoke_nov11` and `smoke-s3_nov11` (separator swaps), "reserved" for `identicuzz` and `adm1n`, available for a new name; `@smoke-nov11` (made before 0019) still locks, unlocks and gets "Welcome back".
+  - [ ] **Why the GitHub Deploy workflow didn't migrate:** not known yet (no access to the private repo's Actions from here). Look at the Actions tab: CI and Deploy runs for `ce09bdb`. Most likely the environment secrets below. If it runs later, it finds 0019 applied and redeploys the same code: harmless.
+  - [ ] **GitHub environment secrets** for the Deploy workflow, in both the `staging` and `production` environments: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `DATABASE_URL_DIRECT` (the direct Neon address). Not visible from here; you check them in GitHub → Settings → Environments.
   - [ ] Claude checks staging: the new version is live, sign-up and the username picker work.
 - [ ] **Production:** after staging is checked, same order.
 
@@ -192,9 +196,9 @@ Master plan phase 4.
 
 ## Next up
 
-**Now:** you open and merge the pull request `cloudflare-port` → `main`. GitHub then runs CI, migrates the staging database (0019) and deploys staging; Claude checks it.
+**Now (you):** check sessions 1 and 3 on https://studio.staging.identicuz.com, look at the GitHub Actions tab for why Deploy didn't run, set the environment secrets, and reset the Neon `neondb_owner` password (it was shared in chat).
 
-**Waiting for you:** your check of sessions 1 and 3 on staging, then production (by hand, from the Actions tab).
+**Then:** production for sessions 1 and 3, by hand from the Actions tab once the secrets are in (migration 0019 first, then the code).
 
 **After that: session 4**, Home pages at `/@name` and permanent QR codes (`/h/<code>`).
 
