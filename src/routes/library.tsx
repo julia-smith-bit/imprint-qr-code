@@ -41,6 +41,12 @@ import {
   unlockLibrary,
   type LibraryItem,
 } from "@/lib/creations.functions";
+import {
+  forgetLastAccount,
+  readLastAccount,
+  rememberLastAccount,
+  type LastAccount,
+} from "@/lib/last-account";
 import { SESSION_DAYS } from "@/lib/library";
 import { normalizeUsername, isStoredUsernameShape } from "@/lib/username";
 import { cn } from "@/lib/utils";
@@ -147,6 +153,23 @@ function UnlockForm({ onLost }: { onLost: () => void }) {
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Who last unlocked here, read after hydration (the server can't know).
+  const [last, setLast] = useState<LastAccount | null>(null);
+  const [expired, setExpired] = useState(false);
+
+  useEffect(() => {
+    const remembered = readLastAccount();
+    if (!remembered) return;
+    setLast(remembered);
+    setExpired(remembered.expiresAt <= Date.now());
+    setUsername((typed) => typed || remembered.username);
+  }, []);
+
+  function notYou() {
+    forgetLastAccount();
+    setLast(null);
+    setUsername("");
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -154,6 +177,9 @@ function UnlockForm({ onLost }: { onLost: () => void }) {
     setError(null);
     try {
       const unlocked = await unlockLibrary({ data: { passcode, username } });
+      if (unlocked.username) {
+        rememberLastAccount({ username: unlocked.username, expiresAt: unlocked.expiresAt });
+      }
       await router.invalidate();
       notify.success("Unlocked", {
         description: unlocked.username ? `Welcome back, @${unlocked.username}.` : undefined,
@@ -170,11 +196,27 @@ function UnlockForm({ onLost }: { onLost: () => void }) {
       onSubmit={submit}
       className="flex flex-col gap-4 rounded-2xl bg-card p-5 shadow-border sm:p-6"
     >
-      <div className="flex items-center gap-3">
-        <span className="flex size-10 items-center justify-center rounded-full bg-well text-foreground">
+      <div className="flex items-start gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-well text-foreground">
           <KeyRound className="size-4" aria-hidden />
         </span>
-        <p className="text-base font-medium text-foreground">Enter your passcode</p>
+        <div className="flex min-h-10 flex-col justify-center gap-0.5">
+          <p className="text-base font-medium text-foreground">
+            {last ? `Welcome back, @${last.username}` : "Enter your passcode"}
+          </p>
+          {last ? (
+            <p className="text-sm text-muted-foreground">
+              {expired ? `Your ${SESSION_DAYS}-day session ended. ` : null}
+              <button
+                type="button"
+                onClick={notYou}
+                className="underline decoration-border underline-offset-4 hover:text-foreground"
+              >
+                Not you?
+              </button>
+            </p>
+          ) : null}
+        </div>
       </div>
       <div className="flex flex-col gap-2">
         <Label htmlFor={usernameId}>
@@ -268,6 +310,12 @@ function UnlockedLibrary({
   const router = useRouter();
   const navigate = Route.useNavigate();
   const [weekStats, setWeekStats] = useState<LibraryStats | null>(null);
+
+  // However this device got here (unlock, sign-up, recovery), the lock screen
+  // can greet this account next time.
+  useEffect(() => {
+    if (username) rememberLastAccount({ username, expiresAt });
+  }, [username, expiresAt]);
   // Opened from this list (pushed a history entry): closing goes Back.
   const openedHere = useRef(false);
 
@@ -310,8 +358,10 @@ function UnlockedLibrary({
   async function lock() {
     try {
       await lockLibrary();
-      // Signed out on this device: unsaved studio edits kept here go too.
+      // Signed out on this device: unsaved studio edits kept here go too, and
+      // so does the name (Lock is what people use on a shared computer).
       await clearLocalDrafts();
+      forgetLastAccount();
       notify.info("Locked on this device", {
         description: "Unlock with your passcode to edit again.",
       });

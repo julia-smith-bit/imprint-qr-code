@@ -7,7 +7,7 @@
  * existing name. Hyphens and underscores are only decoration: `usernameKey`
  * drops them, and the key is unique, so "john-doe", "john_doe" and "johndoe"
  * are one name. Keep the shapes in sync with the `libraries_username_shape`
- * check in netlify/database/migrations/0015_username_format.sql.
+ * check in db/migrations/0015_username_format.sql.
  */
 export const USERNAME_MIN = 3;
 export const USERNAME_MAX = 30;
@@ -21,9 +21,14 @@ const SEPARATED = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
  */
 export const STORED_USERNAME_MIN = 2;
 
-/** Names nobody may take, because they read as the app or its staff. */
+/**
+ * Names nobody may take, because they read as the app, its staff or one of
+ * its pages. Written as keys (separators dropped): "sign-in" is "signin".
+ */
 const RESERVED = new Set([
+  // The app, its staff and its former names
   "about",
+  "abuse",
   "account",
   "accounts",
   "admin",
@@ -31,52 +36,142 @@ const RESERVED = new Set([
   "anonymous",
   "api",
   "app",
-  "billing",
-  "checkout",
+  "assistant",
+  "careers",
   "contact",
+  "gnarkly",
   "help",
+  "identicus",
   "identicuz",
+  "identikuz",
   "imprint",
   "info",
-  "library",
-  "login",
-  "logout",
   "lyynki",
   "me",
   "moderator",
   "null",
   "official",
   "owner",
-  "passcode",
-  "password",
-  "payment",
-  "payments",
+  "report",
   "root",
   "security",
-  "settings",
-  "signin",
-  "signup",
   "staff",
-  "studio",
+  "staging",
+  "status",
   "support",
   "system",
   "team",
   "undefined",
   "user",
   "username",
+  "usernames",
   "verified",
+  "www",
+  // Signing in and the account
+  "auth",
+  "callback",
+  "login",
+  "logout",
+  "mail",
+  "oauth",
+  "passcode",
+  "password",
+  "reset",
+  "settings",
+  "signin",
+  "signup",
+  "verify",
+  "welcome",
+  // Money (plans/master-plan.md phases 5, 6 and 8)
+  "auction",
+  "billing",
+  "buy",
+  "cancel",
+  "checkout",
+  "invoice",
+  "invoices",
+  "market",
+  "marketplace",
+  "payment",
+  "payments",
+  "plans",
+  "portal",
+  "pricing",
+  "refund",
+  "refunds",
+  "sell",
+  "subscribe",
+  "transfer",
+  "trial",
+  // The studio's own words
+  "analytics",
+  "assets",
+  "create",
+  "dashboard",
+  "download",
+  "edit",
+  "embed",
+  "explore",
+  "features",
+  "home",
+  "library",
+  "links",
+  "mcp",
+  "new",
+  "pages",
+  "share",
+  "start",
+  "stats",
+  "studio",
+  // The website's pages (plans/landing.md §4), so nobody looks official there
+  "aimascot",
+  "blog",
+  "custompages",
+  "demo",
+  "digitalbusinesscard",
+  "docs",
+  "faq",
+  "for",
+  "guides",
+  "legal",
+  "linkinbio",
+  "playableads",
+  "privacy",
+  "qrcodeanalytics",
+  "qrcodegenerator",
+  "terms",
 ]);
 
 /** Prefixes reserved too, so "identicuz_help" or "admin-julia" can't pose as staff. */
 const RESERVED_PREFIXES = [
   "admin",
+  "gnarkly",
+  "identicus",
   "identicuz",
+  "identikuz",
   "imprint",
   "lyynki",
   "moderator",
   "official",
   "support",
 ];
+
+/**
+ * A key and how it reads with look-alike characters swapped back: "0" for o,
+ * "5" for s, "rn" for m, and "1" for either l or i. So "adm1n", "5upport" and
+ * "rnoderator" are caught as reserved names.
+ */
+export function lookalikeKeys(key: string): string[] {
+  const base = key.replace(/0/g, "o").replace(/5/g, "s").replace(/rn/g, "m");
+  return [...new Set([key, base.replace(/1/g, "l"), base.replace(/1/g, "i")])];
+}
+
+function isReservedKey(key: string): boolean {
+  return lookalikeKeys(key).some(
+    (candidate) =>
+      RESERVED.has(candidate) || RESERVED_PREFIXES.some((prefix) => candidate.startsWith(prefix)),
+  );
+}
 
 /** Forgiving input: surrounding spaces, a leading "@", and any case. */
 export function normalizeUsername(value: string): string {
@@ -117,8 +212,7 @@ export function usernameProblem(normalized: string): string | null {
   if (!SEPARATED.test(normalized)) {
     return "Use one hyphen or underscore at a time, and don't end with one.";
   }
-  const key = usernameKey(normalized);
-  if (RESERVED.has(key) || RESERVED_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+  if (isReservedKey(usernameKey(normalized))) {
     return "That username is reserved. Try another.";
   }
   return null;

@@ -4,7 +4,11 @@ dist
 .tanstack
 .output
 .nitro
+.wrangler
 .env
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
 .playwright-mcp
 .node_modules.lock
 public/emoji

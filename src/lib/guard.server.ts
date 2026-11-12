@@ -1,7 +1,8 @@
 import { getRequest } from "@tanstack/react-start/server";
 import { assertSameSiteRequest } from "@/lib/auth/isolation.server";
 import { getSql } from "@/lib/db";
-import { allowRequestDb, clientKey } from "@/lib/rate-limit";
+import { hashedClientKey } from "@/lib/client-key.server";
+import { allowRequestDb } from "@/lib/rate-limit";
 
 const BLOCKED = "This request was blocked. Reload the page and try again.";
 
@@ -31,7 +32,7 @@ export function assertSameOrigin(): void {
 
 function requesterKey(): string {
   try {
-    return clientKey(getRequest());
+    return hashedClientKey(getRequest());
   } catch {
     return "local";
   }

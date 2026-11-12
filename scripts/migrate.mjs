@@ -1,95 +1,103 @@
 #!/usr/bin/env node
 /**
- * Deploy-time database migrator (node-postgres, `pg`).
+ * Applies db/migrations/*.sql to DATABASE_URL: Neon's direct (unpooled) address,
+ * never Hyperdrive. Each file runs once, in one transaction, and is recorded
+ * with a checksum in `_migrations`.
  *
- * Runs during `npm run build` — on every Vercel deploy — applying pending files
- * in ../migrations to DATABASE_URL. Each file is applied in one transaction and
- * recorded in a `_migrations` table, so it runs once and is safe to re-run.
- *
- * The read is non-recursive, so the opt-in auth schema under migrations/auth/
- * is not applied to an app that never asked for sign-in.
- *
- * No DATABASE_URL (local / preview builds) -> skip; the PGLite fallback applies
- * the same files at startup instead (see src/lib/db.ts).
+ *   npm run db:migrate              apply what's pending
+ *   npm run db:migrate -- --dry-run list what's pending, change nothing
+ *   npm run db:migrate -- --check   fail if the database and db/migrations disagree
  */
+import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { pendingMigrations } from "./migration-plan.mjs";
 
-const databaseUrl =
-  // Only an explicit DATABASE_URL: on Netlify the platform applies
-  // netlify/database/migrations itself (build credentials cannot create tables).
-  process.env.DATABASE_URL?.trim();
-if (!databaseUrl && (process.env.NETLIFY === "true" || process.env.NETLIFY_DB_URL)) {
-  // Netlify Database applies netlify/database/migrations itself, right before
-  // a deploy is published — running them here too would double-apply.
-  console.log("[migrate] Netlify Database applies migrations on deploy — skipping.");
-  process.exit(0);
-}
+const databaseUrl = process.env.DATABASE_URL?.trim();
 if (!databaseUrl) {
-  console.log(
-    "[migrate] DATABASE_URL not set — skipping (the PGLite fallback migrates itself).",
-  );
-  process.exit(0);
+  console.error("[migrate] DATABASE_URL isn't set: nothing to migrate.");
+  process.exit(1);
 }
+const dryRun = process.argv.includes("--dry-run");
+const check = process.argv.includes("--check");
 
-const migrationsDir = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "netlify/database/migrations",
-);
+const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "..", "db", "migrations");
+
+/** Any number will do, as long as every runner uses the same one. */
+const ADVISORY_LOCK = 7_204_118;
+
+/** Git may check a file out with either line ending: that isn't a change. */
+const checksum = (text) =>
+  createHash("sha256").update(text.replace(/\r\n/g, "\n")).digest("hex");
 
 async function main() {
-  let entries;
+  const entries = await readdir(migrationsDir);
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
   try {
-    entries = await readdir(migrationsDir);
-  } catch {
-    console.log("[migrate] no migrations/ directory — nothing to do.");
-    return;
-  }
-  // An app with no schema of its own must not pay for a database connection.
-  if (pendingMigrations(entries, []).length === 0) {
-    console.log("[migrate] no migrations — nothing to do.");
-    return;
-  }
-
-  const pool = new pg.Pool({ connectionString: databaseUrl, max: 1 });
-  const client = await pool.connect();
-  try {
+    // Two runs at once would apply the same file twice. Released on disconnect.
+    await client.query("SELECT pg_advisory_lock($1)", [ADVISORY_LOCK]);
+    // Waiting on a busy table fails fast instead of freezing the site.
+    await client.query("SET lock_timeout = '5s'");
+    await client.query("SET statement_timeout = '60s'");
     await client.query(
       "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())",
     );
-    const applied = (await client.query("SELECT name FROM _migrations")).rows.map(
-      (r) => r.name,
-    );
+    await client.query("ALTER TABLE _migrations ADD COLUMN IF NOT EXISTS checksum TEXT");
+    const applied = (await client.query("SELECT name, checksum FROM _migrations")).rows;
 
-    let count = 0;
-    for (const { name } of pendingMigrations(entries, applied)) {
+    const problems = [];
+    for (const row of applied) {
+      if (!entries.includes(row.name)) {
+        problems.push(`${row.name} was applied but isn't in db/migrations`);
+      } else if (row.checksum) {
+        const text = await readFile(join(migrationsDir, row.name), "utf8");
+        if (checksum(text) !== row.checksum) {
+          problems.push(`${row.name} changed after it was applied (add a new migration instead)`);
+        }
+      }
+    }
+    if (problems.length > 0) {
+      for (const problem of problems) console.error(`[migrate] ${problem}`);
+      process.exit(1);
+    }
+
+    const pending = pendingMigrations(entries, applied.map((row) => row.name));
+    if (check) {
+      console.log(`[migrate] in step: ${applied.length} applied, ${pending.length} pending.`);
+      return;
+    }
+    if (dryRun) {
+      for (const { name } of pending) console.log(`[migrate] would apply ${name}`);
+      console.log(`[migrate] ${pending.length} pending.`);
+      return;
+    }
+
+    for (const { name } of pending) {
       const text = await readFile(join(migrationsDir, name), "utf8");
       try {
         await client.query("BEGIN");
         // pg's simple-query protocol runs a whole multi-statement file at once.
         await client.query(text);
-        await client.query("INSERT INTO _migrations (name) VALUES ($1)", [name]);
+        await client.query("INSERT INTO _migrations (name, checksum) VALUES ($1, $2)", [
+          name,
+          checksum(text),
+        ]);
         await client.query("COMMIT");
       } catch (err) {
         console.error(`[migrate] error applying ${name}`);
-        try {
-          await client.query("ROLLBACK");
-        } catch {
-          // ROLLBACK fails when the connection died — keep the original error.
-        }
+        await client.query("ROLLBACK").catch(() => undefined);
         throw err;
       }
       console.log(`[migrate] applied ${name}`);
-      count += 1;
     }
-    console.log(count ? `[migrate] done — ${count} migration(s) applied.` : "[migrate] up to date.");
+    console.log(
+      pending.length ? `[migrate] done: ${pending.length} applied.` : "[migrate] up to date.",
+    );
   } finally {
-    client.release();
-    await pool.end();
+    await client.end();
   }
 }
 

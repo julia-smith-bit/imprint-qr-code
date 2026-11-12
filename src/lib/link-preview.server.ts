@@ -1,9 +1,6 @@
-import { lookup as dnsLookup, type LookupAddress } from "node:dns";
-import http from "node:http";
-import https from "node:https";
 import { isIP } from "node:net";
-import { sniffImageMime, type ImageMime } from "@/lib/images";
-import { extractPreviewImage, isBlockedAddress } from "@/lib/link-preview";
+import { sniffImageMime, type ImageMime } from "./images.ts";
+import { extractPreviewImage, isBlockedAddress } from "./link-preview.ts";
 
 const HTML_MAX = 512_000;
 /** Fetched covers are stored as-is (no server-side resize), so allow more. */
@@ -20,32 +17,10 @@ type Fetched = {
 };
 
 /**
- * DNS lookup that refuses private/internal targets. It runs inside the socket
- * connect, so the address checked is the address used (no rebinding gap).
+ * One GET, redirects not followed so each hop gets rechecked. Stops reading at
+ * `limit`: enough for <head> parsing, and images over the cap are rejected.
  */
-function guardedLookup(
-  hostname: string,
-  options: { all?: boolean },
-  callback: (
-    err: NodeJS.ErrnoException | null,
-    address: string | LookupAddress[],
-    family?: number,
-  ) => void,
-) {
-  dnsLookup(hostname, { all: true }, (err, addresses) => {
-    if (err) return callback(err, "", 4);
-    const list = addresses as LookupAddress[];
-    if (list.length === 0 || list.some((a) => isBlockedAddress(a.address))) {
-      const blocked = new Error("Blocked address") as NodeJS.ErrnoException;
-      blocked.code = "EBLOCKED";
-      return callback(blocked, "", 4);
-    }
-    if (options.all) return callback(null, list);
-    return callback(null, list[0]!.address, list[0]!.family);
-  });
-}
-
-function requestOnce(
+async function requestOnce(
   target: URL,
   accept: string,
   limit: number,
@@ -57,62 +32,44 @@ function requestOnce(
   body: Uint8Array;
   truncated: boolean;
 }> {
-  return new Promise((resolve, reject) => {
-    const client = target.protocol === "https:" ? https : http;
-    const req = client.request(
-      target,
-      {
-        method: "GET",
-        headers: { "user-agent": USER_AGENT, accept, "accept-encoding": "identity" },
-        lookup: guardedLookup as never,
-        signal,
-      },
-      (res) => {
-        const status = res.statusCode ?? 0;
-        const contentType = String(res.headers["content-type"] ?? "").toLowerCase();
-        if (status >= 300 && status < 400 && res.headers.location) {
-          res.resume();
-          resolve({
-            status,
-            location: res.headers.location,
-            contentType,
-            body: new Uint8Array(),
-            truncated: false,
-          });
-          return;
-        }
-        const chunks: Buffer[] = [];
-        let size = 0;
-        res.on("data", (chunk: Buffer) => {
-          size += chunk.length;
-          if (size > limit) {
-            // Enough for <head> parsing; images over the cap are rejected.
-            chunks.push(chunk.subarray(0, Math.max(0, limit - (size - chunk.length))));
-            res.destroy();
-            resolve({
-              status,
-              contentType,
-              body: Uint8Array.from(Buffer.concat(chunks)),
-              truncated: true,
-            });
-            return;
-          }
-          chunks.push(chunk);
-        });
-        res.on("end", () =>
-          resolve({
-            status,
-            contentType,
-            body: Uint8Array.from(Buffer.concat(chunks)),
-            truncated: false,
-          }),
-        );
-        res.on("error", reject);
-      },
-    );
-    req.on("error", reject);
-    req.end();
+  const res = await fetch(target, {
+    method: "GET",
+    redirect: "manual",
+    headers: { "user-agent": USER_AGENT, accept },
+    signal,
   });
+  const status = res.status;
+  const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+  const location = res.headers.get("location");
+  if (status >= 300 && status < 400 && location) {
+    await res.body?.cancel();
+    return { status, location, contentType, body: new Uint8Array(), truncated: false };
+  }
+
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let truncated = false;
+  const reader = res.body?.getReader();
+  while (reader) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (size + value.length > limit) {
+      chunks.push(value.subarray(0, limit - size));
+      size = limit;
+      truncated = true;
+      await reader.cancel();
+      break;
+    }
+    chunks.push(value);
+    size += value.length;
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return { status, contentType, body, truncated };
 }
 
 function allowedUrl(value: string): URL | null {
@@ -121,7 +78,8 @@ function allowedUrl(value: string): URL | null {
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
     if (url.username || url.password) return null;
     const host = url.hostname.replace(/^\[|\]$/g, "");
-    // IP literals skip DNS, so the guarded lookup never sees them.
+    // A name that resolves to a private address needs no check here: a Worker
+    // has no private network to reach. An address written out gets refused.
     if (isIP(host) && isBlockedAddress(host)) return null;
     if (host === "localhost" || host.endsWith(".localhost")) return null;
     return url;

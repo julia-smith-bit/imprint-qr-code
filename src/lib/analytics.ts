@@ -263,12 +263,6 @@ export function isBot(ua: string | null | undefined): boolean {
 
 export type Geo = { country: string | null; region: string | null; city: string | null };
 
-function decodeBase64Utf8(value: string): string {
-  const binary = atob(value);
-  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-  return new TextDecoder().decode(bytes);
-}
-
 function cleanPlace(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const cleaned = stripControls(value).trim().slice(0, PLACE_MAX);
@@ -276,32 +270,22 @@ function cleanPlace(value: unknown): string | null {
 }
 
 /**
- * Netlify's geolocation for the request: `x-nf-geo` (base64 JSON with
- * country, subdivision and city), falling back to `x-country`. Locally both
- * are missing and every field is null.
+ * Where the request came from, as Cloudflare sees it: `request.cf` on Workers,
+ * else the visitor location headers. Locally both are missing and every field
+ * is null. "XX" (unknown) and "T1" (Tor) aren't countries.
  */
-export function parseNetlifyGeo(headers: Headers): Geo {
-  const empty: Geo = { country: null, region: null, city: null };
-  const encoded = headers.get("x-nf-geo");
-  if (encoded) {
-    try {
-      const geo = JSON.parse(decodeBase64Utf8(encoded)) as {
-        city?: unknown;
-        country?: { code?: unknown };
-        subdivision?: { name?: unknown };
-      };
-      const code = typeof geo.country?.code === "string" ? geo.country.code.toUpperCase() : "";
-      return {
-        country: /^[A-Z]{2}$/.test(code) ? code : null,
-        region: cleanPlace(geo.subdivision?.name),
-        city: cleanPlace(geo.city),
-      };
-    } catch {
-      // fall through to the plain header
-    }
-  }
-  const country = headers.get("x-country")?.trim().toUpperCase() ?? "";
-  return /^[A-Z]{2}$/.test(country) ? { ...empty, country } : empty;
+export function requestGeo(request: {
+  headers: Headers;
+  cf?: { country?: unknown; region?: unknown; city?: unknown };
+}): Geo {
+  const { cf, headers } = request;
+  const code = String(cf?.country ?? headers.get("cf-ipcountry") ?? "").trim().toUpperCase();
+  const country = /^[A-Z]{2}$/.test(code) && code !== "XX" ? code : null;
+  return {
+    country,
+    region: cleanPlace(cf?.region ?? headers.get("cf-region")),
+    city: cleanPlace(cf?.city ?? headers.get("cf-ipcity")),
+  };
 }
 
 /** The UTC calendar day of `now`, the unit visitor hashes rotate on. */

@@ -83,8 +83,9 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { errorMessage as failureText, notify } from "@/lib/toast";
 import { LinkFields } from "@/components/studio/link-fields";
 import { ContactFields } from "@/components/studio/contact-fields";
-import { PageStatus, PasscodeCallout } from "@/components/studio/page-status";
+import { NewAccountSecrets, PageStatus } from "@/components/studio/page-status";
 import { ClaimUsername, type AccountCreated } from "@/components/studio/claim-username";
+import { rememberLastAccount } from "@/lib/last-account";
 import { LinkPanel } from "@/components/studio/page-preview";
 import { ColorField } from "@/components/studio/color-field";
 import { StyleFields } from "@/components/studio/style-fields";
@@ -99,6 +100,7 @@ import { StudioDock } from "@/components/studio/studio-dock";
 import { LIVE_CHAPTER, STUDIO_CHAPTER } from "@/components/tours/chapters";
 import { useTourChapter } from "@/components/tours/use-tour-chapter";
 import { panelId, tabId, type FormTab } from "@/components/studio/studio-tabs";
+import { publicOriginFrom } from "@/lib/hosts";
 
 const DEFAULT_CONTENT = "https://example.com";
 const DEFAULT_FG = "#1A1814";
@@ -124,8 +126,7 @@ function foldLoadedCards(draft: { items?: { key: string }[]; links?: { key: stri
 
 /** Where scanned codes should land: the deployed site, never a dev host. */
 function publicOrigin(): string {
-  const configured = import.meta.env.VITE_PUBLIC_SITE_URL as string | undefined;
-  return configured?.trim().replace(/\/+$/, "") || window.location.origin;
+  return publicOriginFrom(window.location.origin);
 }
 
 function isLocalOrigin(origin: string): boolean {
@@ -203,9 +204,12 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
   const [contactId, setContactId] = useState<string | null>(null);
   const [linksGen, setLinksGen] = useState(0);
   const [contactGen, setContactGen] = useState(0);
-  const [passcode, setPasscode] = useState<{ passcode: string; username: string } | null>(
-    null,
-  );
+  /** A new account's secrets, shown once until the creator has saved both. */
+  const [passcode, setPasscode] = useState<{
+    passcode: string;
+    recoveryKey: string;
+    username: string;
+  } | null>(null);
   const [origin, setOrigin] = useState<string | null>(null);
   const [account, setAccount] = useState<Account>(undefined);
   /** The server answered that no library is unlocked here (not just "couldn't check"). */
@@ -228,8 +232,15 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
   const onAccount = useCallback((result: AccountCreated) => {
     setAccount({ username: result.username });
     setSignedOut(false);
-    if (result.passcode) {
-      setPasscode({ passcode: result.passcode, username: result.username });
+    if (result.expiresAt) {
+      rememberLastAccount({ username: result.username, expiresAt: result.expiresAt });
+    }
+    if (result.passcode && result.recoveryKey) {
+      setPasscode({
+        passcode: result.passcode,
+        recoveryKey: result.recoveryKey,
+        username: result.username,
+      });
     }
     writeFlag(HAD_LIBRARY_KEY);
     saveAfterAccount.current = true;
@@ -665,13 +676,28 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     else setContactBackup(null);
   }
 
-  /** Save & leave (or & start over): every tab with edits. */
+  /**
+   * Save & leave: every tab with edits. A blank page that was never saved has
+   * nothing to keep, so it can't hold up leaving. If a tab that isn't showing
+   * can't be saved, open it: that's where the reason is.
+   */
   async function saveAll(): Promise<boolean> {
-    const results = await Promise.all([
-      linksSave.dirty ? linksSave.save() : true,
-      contactSave.dirty ? contactSave.save() : true,
-    ]);
-    return results.every(Boolean);
+    const tabs = [
+      { kind: "links" as const, save: linksSave },
+      { kind: "vcard" as const, save: contactSave },
+    ];
+    const results = await Promise.all(
+      tabs.map(async (tab) => ({
+        kind: tab.kind,
+        saved: !tab.save.dirty || tab.save.blankNew || (await tab.save.save()),
+      })),
+    );
+    const failed = results.filter((result) => !result.saved).map((result) => result.kind);
+    if (failed.length > 0 && !failed.some((failedKind) => failedKind === kind)) {
+      setKind(failed[0]!);
+      setFormTab("content");
+    }
+    return failed.length === 0;
   }
   // A page is ready to save but there's no account (or no username) yet.
   const claimMode =
@@ -785,8 +811,9 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
 
           {passcode && pageKind ? (
             <div data-tour="passcode">
-              <PasscodeCallout
+              <NewAccountSecrets
                 passcode={passcode.passcode}
+                recoveryKey={passcode.recoveryKey}
                 username={passcode.username}
                 onDone={() => setPasscode(null)}
               />

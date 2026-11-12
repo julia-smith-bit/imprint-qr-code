@@ -25,6 +25,7 @@ import {
 import { entitlementsFor } from "@/lib/entitlements";
 import { IMAGE_ID_LENGTH, decodeImageDataUrl, isImageId } from "@/lib/images";
 import { isPasscodeShape, normalizePasscode } from "@/lib/library";
+import { canWrite, readOnlyMessage } from "@/lib/account-access";
 import { DB_LIMITS, HUB_SAVE_MAX, allowRequest, clientKey } from "@/lib/rate-limit";
 import {
   applyEntitlements,
@@ -94,11 +95,27 @@ async function insertImage(
   image: { bytes: Uint8Array; mime: string },
 ): Promise<string> {
   const id = randomId(IMAGE_ID_LENGTH);
-  await sql`
-    insert into images (id, library_id, creation_id, mime, bytes)
-    values (${id}, ${libraryId}, ${creationId}, ${image.mime}, ${Buffer.from(image.bytes)})
-  `;
+  const { images } = await import("@/lib/image-store.server");
+  const store = await images();
+  // Bytes first: a row always means the image can be served. If the row fails,
+  // nothing points at the object, so take it back out.
+  const { sizeBytes, sha256 } = await store.put(id, image.bytes, image.mime);
+  try {
+    await sql`
+      insert into images (id, library_id, creation_id, mime, stored_in, size_bytes, sha256)
+      values (${id}, ${libraryId}, ${creationId}, ${image.mime}, 'r2', ${sizeBytes}, ${sha256})
+    `;
+  } catch (error) {
+    await store.remove([id]);
+    throw error;
+  }
   return id;
+}
+
+async function removeImageObjects(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const { images } = await import("@/lib/image-store.server");
+  await (await images()).remove(ids);
 }
 
 /** Something with an address and a cover found for it (a link, a contact's website). */
@@ -238,6 +255,8 @@ export const saveCreation = createServerFn({ method: "POST" })
     const current = await session();
     if (!current) throw new Error(data.id ? LOCKED_MESSAGE : NEEDS_ACCOUNT);
     if (!current.username) throw new Error(NEEDS_ACCOUNT);
+    // Suspended, deleting and lapsed accounts are read-only (library_access).
+    if (!canWrite(current.state)) throw new Error(readOnlyMessage(current.state));
     const libraryId = current.libraryId;
     const entitlements = entitlementsFor(libraryId);
     // Counted per account in the database, so every function instance agrees.
@@ -487,14 +506,19 @@ export const saveCreation = createServerFn({ method: "POST" })
         await sql`
           delete from images where creation_id = ${id} and id = any(${added}::text[])
         `;
+        await removeImageObjects(added);
       }
       throw new Error(CONFLICT_MESSAGE);
     }
     // Drop images this creation no longer shows (replaced or removed).
-    await sql`
+    const dropped = await sql<{ id: string }>`
       delete from images
       where creation_id = ${id} and not (id = any(${referenced}::text[]))
+      returning id
     `;
+    await removeImageObjects(dropped.map((row) => row.id));
+    // Saving is use: accounts nobody uses expire later (plans/master-plan.md D7).
+    await sql`update libraries set last_active_at = now() where id = ${libraryId}`;
 
     return {
       id,
@@ -696,6 +720,11 @@ export const unlockLibrary = createServerFn({ method: "POST" })
       const { logSecurityEvent } = await import("@/lib/security-events.server");
       await logSecurityEvent(sql, library.id, "email_recovery_cancelled");
     }
+    // Unlocking is use too; written at most hourly, to save writes.
+    await sql`
+      update libraries set last_active_at = now()
+      where id = ${library.id} and last_active_at < now() - interval '1 hour'
+    `;
     const { startSession } = await import("@/lib/session.server");
     return {
       expiresAt: startSession(library.id, library.sessionVersion),
@@ -746,12 +775,19 @@ export const deleteCreation = createServerFn({ method: "POST" })
     await assertSameOrigin();
     const current = await session();
     if (!current) throw new Error(LOCKED_MESSAGE);
+    if (!canWrite(current.state)) throw new Error(readOnlyMessage(current.state));
     if (!isCreationId(data.id)) throw new Error("This page doesn't exist.");
     const sql = await db();
-    // Images go with it (images.creation_id cascades).
+    // Images go with it: the rows cascade, the bytes have to be listed first.
+    const imageRows = await sql<{ id: string }>`
+      select images.id from images
+      join creations on creations.id = images.creation_id
+      where creations.id = ${data.id} and creations.library_id = ${current.libraryId}
+    `;
     await sql`
       delete from creations
       where id = ${data.id} and library_id = ${current.libraryId}
     `;
+    await removeImageObjects(imageRows.map((row) => row.id));
     return { ok: true };
   });

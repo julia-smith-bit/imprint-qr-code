@@ -37,7 +37,7 @@ function tag(run: (text: string, values: unknown[]) => Promise<{ rows: unknown[]
   }) as SqlTag;
 }
 
-const MIGRATIONS = new URL("../../netlify/database/migrations/", import.meta.url);
+const MIGRATIONS = new URL("../../db/migrations/", import.meta.url);
 
 /** Applies the migration files `pick` keeps, in order. */
 async function migrate(db: PGlite, pick: (file: string) => boolean = () => true) {
@@ -144,7 +144,8 @@ describe("username keys in the database", () => {
       assert.equal(isStoredUsernameShape(username), true, username);
     }
     const events = await db.query<{ library_id: string; detail: string }>(
-      "select library_id, detail from username_events order by library_id",
+      // 0015's renames (0019 adds an "assigned" row per name, tested elsewhere).
+      "select library_id, detail from username_events where event = 'renamed' order by library_id",
     );
     assert.deepEqual(
       events.rows.map((row) => [row.library_id, row.detail]),

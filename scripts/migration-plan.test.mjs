@@ -57,7 +57,7 @@ test("non-.sql entries are dropped (readdir also yields the auth/ directory)", (
 });
 
 test("the auth schema ships outside the globbed directory", () => {
-  const appDir = join(projectRoot(), "netlify/database/migrations");
+  const appDir = join(projectRoot(), "db/migrations");
   const pending = pendingMigrations(readdirSync(appDir), []).map((m) => m.name);
   assert.ok(!pending.includes("0001_auth.sql"));
   const authDir = join(projectRoot(), "migrations/auth");

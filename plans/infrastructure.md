@@ -2,7 +2,7 @@
 
 ## Context
 
-Imprint is becoming **Identicuz** (renamed from the earlier working name Lyynki). `identicuz.com` serves the marketing website (a separate project, `plans/landing.md`) and the public pages; `studio.identicuz.com` serves the studio. The domain is bought the week of 2026-11-03. Today it runs on Netlify: one site, Netlify Functions, Netlify Database (Neon underneath), manual deploys from the CLI. Pushing to GitHub deploys nothing, and there are no automated checks.
+Imprint is becoming **Identicuz** (renamed from the earlier working name Lyynki). `identicuz.com` serves the marketing website (a separate project, `plans/landing.md`) and the public pages; `studio.identicuz.com` serves the studio. The domain is bought the week of 2026-11-03. **Update 2026-11-05: the port is on the `cloudflare-port` branch, and `wrangler.jsonc` is the source of truth for routes.** Where this file and `plans/master-plan.md` disagree, its 5 Nov revision list wins. Before the port it ran on Netlify: one site, Netlify Functions, Netlify Database (Neon underneath), manual deploys from the CLI. Pushing to GitHub deploys nothing, and there are no automated checks.
 
 **Decisions made:**
 - **Production moves to Cloudflare** (Workers, with Hyperdrive in front of Postgres).
@@ -101,6 +101,7 @@ Facts and prices were checked on 2026-10-30. Re-check prices before go-live; the
 | `identicuz.com/l/*`, `/c/*`, `/i/*`, `/h/*` | `identicuz` |
 | `identicuz.com/api/qr`, `/api/vcard/*`, `/api/e` | `identicuz` |
 | `identicuz.com/@*` (usernames, decided: `plans/landing.md` D4) | `identicuz` |
+| `identicuz.com/_app/*`, `/_serverFn/*`, `/flags/*`, `/emoji/*` | `identicuz`. A public page's scripts, styles, server calls, flags and emoji. Without these it loads broken. |
 | `identicuz.com/*` | `identicuz-site` (website) |
 | `www.identicuz.com/*` | redirect rule: 301 to `identicuz.com` |
 

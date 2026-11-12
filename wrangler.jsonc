@@ -1,0 +1,72 @@
+// The app Worker. Bindings aren't inherited: anything added at the top level
+// has to be repeated under env.staging. Secrets never go in this file; set them
+// with `npx wrangler secret put NAME [--env staging]` (.dev.vars.example lists them).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "identicuz",
+  "main": "src/server.ts",
+  "compatibility_date": "2026-11-05",
+  // nodejs_compat also fills process.env with vars and secrets (src/lib/env.server.ts).
+  "compatibility_flags": ["nodejs_compat"],
+  // Run near Neon rather than near the visitor, so database round trips stay short.
+  "placement": { "mode": "smart" },
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  "upload_source_maps": true,
+  "limits": { "cpu_ms": 30000 },
+
+  // Production.
+  "vars": {
+    "IMPRINT_APP_ENV": "production",
+    "IMPRINT_PUBLIC_SITE_URL": "https://identicuz.com",
+    "IMPRINT_STUDIO_URL": "https://studio.identicuz.com"
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "90d4488e083141258b7b1affe535a950"
+    }
+  ],
+  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "identicuz-images" }],
+  "routes": [
+    { "pattern": "studio.identicuz.com", "custom_domain": true },
+    { "pattern": "www.identicuz.com", "custom_domain": true },
+
+    // The landing page Worker (identicuz-site, its own repo) has identicuz.com.
+    // These are the paths the app keeps there: what src/lib/hosts.ts treats as
+    // public or shared. A path missing here is answered by the landing page.
+    { "pattern": "identicuz.com/l/*", "zone_name": "identicuz.com" },
+    { "pattern": "identicuz.com/c/*", "zone_name": "identicuz.com" },
+    { "pattern": "identicuz.com/i/*", "zone_name": "identicuz.com" },
+    { "pattern": "identicuz.com/h/*", "zone_name": "identicuz.com" },
+    { "pattern": "identicuz.com/@*", "zone_name": "identicuz.com" },
+    { "pattern": "identicuz.com/api/qr", "zone_name": "identicuz.com" },
+    { "pattern": "identicuz.com/api/vcard/*", "zone_name": "identicuz.com" },
+    { "pattern": "identicuz.com/api/e", "zone_name": "identicuz.com" },
+    // A public page's scripts, styles, server calls, flags and emoji.
+    { "pattern": "identicuz.com/_app/*", "zone_name": "identicuz.com" },
+    { "pattern": "identicuz.com/_serverFn/*", "zone_name": "identicuz.com" },
+    { "pattern": "identicuz.com/flags/*", "zone_name": "identicuz.com" },
+    { "pattern": "identicuz.com/emoji/*", "zone_name": "identicuz.com" }
+  ],
+
+  "env": {
+    "staging": {
+      "vars": {
+        "IMPRINT_APP_ENV": "staging",
+        "IMPRINT_PUBLIC_SITE_URL": "https://staging.identicuz.com",
+        "IMPRINT_STUDIO_URL": "https://studio.staging.identicuz.com"
+      },
+      "hyperdrive": [
+        {
+          "binding": "HYPERDRIVE",
+          "id": "d0412c9acea84cb8b12e4a39f8d57bd7"
+        }
+      ],
+      "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "identicuz-images-staging" }],
+      "routes": [
+        { "pattern": "studio.staging.identicuz.com", "custom_domain": true },
+        { "pattern": "staging.identicuz.com", "custom_domain": true }
+      ]
+    }
+  }
+}

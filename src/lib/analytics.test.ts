@@ -4,12 +4,12 @@ import {
   formatCount,
   hasComparablePeriod,
   isBot,
-  parseNetlifyGeo,
   parseUserAgent,
   percentChange,
   predatesTracking,
   qrUrl,
   referrerHost,
+  requestGeo,
   sanitizeEvent,
   SHARE_CHANNELS,
   utcDay,
@@ -174,23 +174,28 @@ describe("isBot", () => {
   });
 });
 
-describe("parseNetlifyGeo", () => {
-  it("decodes x-nf-geo, including non-ASCII places", () => {
-    const geo = { city: "Kraków", country: { code: "pl", name: "Poland" }, subdivision: { code: "12", name: "Lesser Poland" } };
-    const encoded = Buffer.from(JSON.stringify(geo), "utf8").toString("base64");
-    assert.deepEqual(parseNetlifyGeo(new Headers({ "x-nf-geo": encoded })), {
+describe("requestGeo", () => {
+  it("reads Cloudflare's request.cf, including non-ASCII places", () => {
+    const cf = { country: "pl", region: "Lesser Poland", city: "Kraków" };
+    assert.deepEqual(requestGeo({ headers: new Headers(), cf }), {
       country: "PL",
       region: "Lesser Poland",
       city: "Kraków",
     });
   });
-  it("falls back to x-country, then to nothing", () => {
-    assert.deepEqual(parseNetlifyGeo(new Headers({ "x-nf-geo": "%%%", "x-country": "de" })), {
+  it("falls back to the location headers, then to nothing", () => {
+    assert.deepEqual(requestGeo({ headers: new Headers({ "cf-ipcountry": "de" }) }), {
       country: "DE",
       region: null,
       city: null,
     });
-    assert.deepEqual(parseNetlifyGeo(new Headers()), { country: null, region: null, city: null });
+    assert.deepEqual(requestGeo({ headers: new Headers() }), { country: null, region: null, city: null });
+  });
+  it("doesn't treat unknown or Tor as a country", () => {
+    for (const code of ["XX", "T1"]) {
+      const geo = requestGeo({ headers: new Headers({ "cf-ipcountry": code }) });
+      assert.equal(geo.country, null);
+    }
   });
 });
 

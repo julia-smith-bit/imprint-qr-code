@@ -11,6 +11,7 @@ import {
   guessPhoneCountry,
   phoneExample,
   phoneField,
+  phoneRowInput,
   switchPhoneCountry,
   typePhone,
 } from "./phone.ts";
@@ -366,5 +367,38 @@ describe("an unserved country's numbers", () => {
     // +7 is Russia and Kazakhstan: a Moscow number gets no country, not Kazakhstan.
     assert.equal(formatPhone("+7 495 123-45-67").country, null);
     assert.equal(formatPhone("+7 701 123 4567").country, "KZ");
+  });
+});
+
+describe("a phone row as a save sends it", () => {
+  it("keeps the country of a row with a number", () => {
+    assert.deepEqual(phoneRowInput({ label: "mobile", value: "(416) 555-0123", country: "CA" }), {
+      label: "mobile",
+      value: "(416) 555-0123",
+      country: "CA",
+    });
+  });
+
+  it("sends no country for an empty row, so a pre-selected flag isn't an edit", () => {
+    const untouched = phoneRowInput({ label: "mobile", value: "", country: "" });
+    const preselected = phoneRowInput({ label: "mobile", value: "", country: "CA" });
+    assert.equal(preselected.country, undefined);
+    assert.equal(JSON.stringify(preselected), JSON.stringify(untouched));
+  });
+
+  it("treats spaces as empty", () => {
+    assert.equal(phoneRowInput({ label: "mobile", value: "   ", country: "CA" }).country, undefined);
+  });
+
+  it("sends nothing for a number whose country isn't known", () => {
+    assert.equal(phoneRowInput({ label: "mobile", value: "+44 20 7946 0018", country: "" }).country, undefined);
+  });
+
+  it("counts a new number or a changed country on a number as a change", () => {
+    const blank = JSON.stringify(phoneRowInput({ label: "mobile", value: "", country: "CA" }));
+    const typed = JSON.stringify(phoneRowInput({ label: "mobile", value: "(416) 555-0123", country: "CA" }));
+    const moved = JSON.stringify(phoneRowInput({ label: "mobile", value: "(416) 555-0123", country: "US" }));
+    assert.notEqual(typed, blank);
+    assert.notEqual(moved, typed);
   });
 });

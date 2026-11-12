@@ -235,6 +235,8 @@ export function useCreationSave<D>(options: {
   return {
     status,
     dirty,
+    /** Nothing filled in and never saved: there's nothing a save could keep. */
+    blankNew: checked.state === "empty" && !options.id,
     /** A problem with the draft itself (shown beside the fields). */
     error: checked.state === "invalid" ? checked.error : null,
     /** Why the last save failed. */

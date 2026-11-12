@@ -1,27 +1,8 @@
-import { pendingMigrations } from "../../scripts/migration-plan.mjs";
-import { readEnv } from "./env.server";
-
-/** Which database backend is active. */
-export type DbSource = "neon" | "pglite";
-
-// An empty/whitespace DATABASE_URL (an easy misconfig in deploy UIs) must mean
-// "unset" — otherwise production would silently run on the PGLite fallback.
-// Netlify Database exposes NETLIFY_DB_URL; a plain DATABASE_URL wins.
-const databaseUrl =
-  typeof window === "undefined"
-    ? readEnv("DATABASE_URL") || readEnv("NETLIFY_DB_URL")
-    : undefined;
+import { AsyncLocalStorage } from "node:async_hooks";
+import pg from "pg";
 
 /**
- * Active backend: real **Neon** when `DATABASE_URL` is set (deployed / configured
- * sandbox), otherwise a local embedded **PGLite** (Postgres compiled to WASM) so
- * the app has a working database even with nothing configured — the live preview
- * included. Swap in Neon later by just setting `DATABASE_URL`; no code changes.
- */
-export const dbSource: DbSource = databaseUrl ? "neon" : "pglite";
-
-/**
- * Minimal shared SQL surface, satisfied by both Neon and PGLite. Both the
+ * Minimal shared SQL surface, Both the
  * tagged-template and `.query()` forms resolve to an array of row objects:
  *
  *   const sql = await getSql();
@@ -39,36 +20,20 @@ export interface Sql {
   ): Promise<T[]>;
 }
 
-/**
- * Init state lives on globalThis as promises: dev HMR creates new instances of
- * this module, and two instances racing module-level state would open a second
- * pool or run two concurrent PGLite migration passes (whose duplicate
- * `_migrations` insert rejects — and would get memoized, poisoning every later
- * `getSql()`). A failed init clears its slot so the next call retries.
- */
-const globalRef = globalThis as typeof globalThis & {
-  __pgSqlPromise__?: Promise<Sql>;
-  __pgPool__?: import("pg").Pool;
-  __pgliteInstance__?: Promise<import("@electric-sql/pglite").PGlite>;
-  __pgliteMigrateChain__?: Promise<void>;
-};
-
-/**
- * Result-type parity: Postgres sends every value as text plus a type OID — the
- * JS value is the DRIVER's parsing choice, and pg and PGLite disagree (pg:
- * int8 -> string, date -> local-midnight Date; PGLite: int8 -> BigInt, which
- * JSON.stringify rejects, date -> UTC Date). Normalize both so preview and
- * production return identical, JSON-safe shapes:
- *   int8/bigint (incl. count(*)) -> number (past 2^53 loses precision — cast
- *                                   `::text` if you ever need huge integers)
- *   date                         -> 'YYYY-MM-DD' string
- *   interval                     -> Postgres interval text
- * numeric already comes back as a string on both (arbitrary precision).
- */
+// Postgres sends every value as text plus a type OID, and the JS value is the
+// driver's choice. Keep results JSON-safe:
+//   int8/bigint (incl. count(*)) -> number (past 2^53 loses precision: cast
+//                                   `::text` if you ever need huge integers)
+//   date                         -> 'YYYY-MM-DD' string
+//   interval                     -> Postgres interval text
+// numeric already comes back as a string.
 const OID_INT8 = 20;
 const OID_DATE = 1082;
 const OID_INTERVAL = 1186;
 const identity = (v: string) => v;
+pg.types.setTypeParser(OID_INT8, Number);
+pg.types.setTypeParser(OID_DATE, identity);
+pg.types.setTypeParser(OID_INTERVAL, identity);
 
 type Run = <T>(text: string, params: unknown[]) => Promise<T[]>;
 
@@ -88,139 +53,100 @@ function toSql(run: Run): Sql {
   return sql;
 }
 
-function createNeonSql(): Promise<Sql> {
-  globalRef.__pgSqlPromise__ ??= (async () => {
-    // Regular Postgres driver: node-postgres (`pg`) — works directly with Neon's
-    // pooled endpoint. One pool per process; warm serverless instances reuse it.
-    const { Pool, types } = await import("pg");
-    types.setTypeParser(OID_INT8, Number);
-    types.setTypeParser(OID_DATE, identity);
-    types.setTypeParser(OID_INTERVAL, identity);
-    const pool = new Pool({ connectionString: databaseUrl });
-    globalRef.__pgPool__ = pool;
-    return toSql(async <T>(text: string, params: unknown[]) => {
-      const res = await pool.query(text, params);
-      return res.rows as T[];
-    });
-  })().catch((err) => {
-    globalRef.__pgSqlPromise__ = undefined;
-    throw err;
-  });
-  return globalRef.__pgSqlPromise__;
+/**
+ * Workers can't share a socket between requests, so there is no pool here:
+ * Hyperdrive does the pooling, and connecting to it is cheap. Each request gets
+ * one connection, opened on its first query and closed when its response is
+ * ready (src/server.ts).
+ */
+type Scope = {
+  client: Promise<pg.Client> | null;
+  inFlight: Set<Promise<unknown>>;
+  closed: boolean;
+};
+
+const scopes = new AsyncLocalStorage<Scope>();
+
+async function openClient(): Promise<pg.Client> {
+  const { env } = await import("cloudflare:workers");
+  const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
+  // Without a listener, a dropped connection would throw outside any request.
+  client.on("error", (error) => console.error("[db] connection error", error));
+  await client.connect();
+  return client;
 }
 
-async function createPgliteSql(): Promise<Sql> {
-  // Embedded Postgres, imported on demand so it never loads on the Neon path.
-  // One in-memory instance per process, shared across HMR module instances, so
-  // data survives source edits (it resets on dev-server restart).
-  globalRef.__pgliteInstance__ ??= (async () => {
-    const { PGlite } = await import("@electric-sql/pglite");
-    const pg = new PGlite({
-      parsers: {
-        [OID_INT8]: Number,
-        [OID_DATE]: identity,
-        [OID_INTERVAL]: identity,
-      },
-    });
-    await pg.waitReady;
-    await pg.exec(
-      "create table if not exists _migrations (name text primary key, applied_at timestamptz not null default now())",
-    );
-    return pg;
-  })().catch((err) => {
-    globalRef.__pgliteInstance__ = undefined;
-    throw err;
-  });
-  const pg = await globalRef.__pgliteInstance__;
+async function closeClient(client: pg.Client): Promise<void> {
+  await client.end().catch(() => undefined);
+}
 
-  // Apply migrations/ (the single schema source) so preview matches production.
-  // SQL is inlined by the bundler via import.meta.glob (no runtime fs); applied
-  // files are tracked in _migrations. The glob does not descend, so the opt-in
-  // auth schema under migrations/auth/ stays out. Runs once per module instance
-  // — so an HMR reload after adding a migration file applies it live — with
-  // passes serialized on a global chain so concurrent callers never
-  // double-apply.
-  const migrate = async (): Promise<void> => {
-    const migrations = import.meta.glob("/netlify/database/migrations/*.sql", {
-      query: "?raw",
-      import: "default",
-      eager: true,
-    }) as Record<string, string>;
-    const doneRows = await pg.query<{ name: string }>(
-      "select name from _migrations",
-    );
-    const done = doneRows.rows.map((r) => r.name);
-    for (const { name, path } of pendingMigrations(Object.keys(migrations), done)) {
-      // Apply + record atomically (parity with scripts/migrate.mjs) so a failed
-      // statement can't leave a file half-applied but untracked.
-      await pg.transaction(async (tx) => {
-        await tx.exec(migrations[path]);
-        await tx.query("insert into _migrations (name) values ($1)", [name]);
-      });
+const run: Run = async <T>(text: string, params: unknown[]): Promise<T[]> => {
+  const scope = scopes.getStore();
+  // Outside a request, or from a response still streaming after its scope
+  // closed: a connection just for this query.
+  if (!scope || scope.closed) {
+    const client = await openClient();
+    try {
+      return (await client.query(text, params)).rows as T[];
+    } finally {
+      await closeClient(client);
     }
-  };
-  const pass = (globalRef.__pgliteMigrateChain__ ?? Promise.resolve())
-    .catch(() => undefined) // an earlier failed pass must not wedge the chain
-    .then(migrate);
-  globalRef.__pgliteMigrateChain__ = pass;
-  await pass;
-
-  return toSql(async <T>(text: string, params: unknown[]) => {
-    const result = await pg.query<T>(text, params);
-    return result.rows;
-  });
-}
-
-let sqlPromise: Promise<Sql> | null = null;
-
-async function createSql(): Promise<Sql> {
-  if (typeof window !== "undefined") {
-    throw new Error(
-      "@/lib/db is server-only — call getSql() from a createServerFn handler " +
-        "or a server route loader, never from client code.",
-    );
   }
-  return dbSource === "neon" ? createNeonSql() : createPgliteSql();
+  scope.client ??= openClient().catch((error) => {
+    scope.client = null; // don't remember a failed connection
+    throw error;
+  });
+  const query = scope.client.then(async (client) => (await client.query(text, params)).rows as T[]);
+  scope.inFlight.add(query);
+  void query
+    .catch(() => undefined)
+    .finally(() => scope.inFlight.delete(query));
+  return query;
+};
+
+const sql = toSql(run);
+
+/**
+ * Run `fn` with one database connection for everything it queries. The
+ * connection closes after `fn` returns, handed to `waitUntil` so the response
+ * doesn't wait for it.
+ */
+export async function withDbScope<T>(
+  fn: () => Promise<T>,
+  waitUntil: (done: Promise<unknown>) => void,
+): Promise<T> {
+  const scope: Scope = { client: null, inFlight: new Set(), closed: false };
+  try {
+    return await scopes.run(scope, fn);
+  } finally {
+    scope.closed = true;
+    if (scope.client) {
+      const client = scope.client;
+      waitUntil(
+        Promise.allSettled([...scope.inFlight])
+          .then(async () => closeClient(await client))
+          .catch(() => undefined),
+      );
+    }
+  }
 }
 
 /**
- * Get the shared, **server-only** SQL client. Neon when `DATABASE_URL` is set,
- * otherwise the local PGLite fallback. Memoized — safe to call per request.
- *
- * Schema comes from `migrations/*.sql`, auto-applied before the first query on
- * both backends — define tables there, never inline in server functions.
+ * The **server-only** SQL client. Schema comes from `db/migrations/*.sql`,
+ * applied by `npm run db:migrate` before a deploy: define tables there, never
+ * inline in server functions.
  */
-export function getSql(): Promise<Sql> {
-  sqlPromise ??= createSql().catch((err) => {
-    sqlPromise = null; // don't memoize failures — let the next call retry
-    throw err;
-  });
-  return sqlPromise;
+export async function getSql(): Promise<Sql> {
+  return sql;
 }
 
 /**
  * Run `fn` in one transaction: every statement through `tx` commits together
- * or not at all. Pooled `getSql()` queries can land on any connection, so a
- * `begin` sent through them would not cover the statements after it; this
- * holds one connection (Neon) or uses PGLite's own transaction.
+ * or not at all. On its own connection, so other queries in the same request
+ * can't land inside it.
  */
 export async function withTransaction<T>(fn: (tx: Sql) => Promise<T>): Promise<T> {
-  await getSql();
-  if (dbSource === "pglite") {
-    const pg = await globalRef.__pgliteInstance__;
-    if (!pg) throw new Error("PGLite instance failed to initialize");
-    return pg.transaction((tx) =>
-      fn(
-        toSql(async <R>(text: string, params: unknown[]) => {
-          const result = await tx.query<R>(text, params);
-          return result.rows;
-        }),
-      ),
-    );
-  }
-  const pool = globalRef.__pgPool__;
-  if (!pool) throw new Error("Database pool failed to initialize");
-  const client = await pool.connect();
+  const client = await openClient();
   try {
     await client.query("begin");
     const result = await fn(
@@ -235,49 +161,12 @@ export async function withTransaction<T>(fn: (tx: Sql) => Promise<T>): Promise<T
     await client.query("rollback").catch(() => undefined);
     throw error;
   } finally {
-    client.release();
+    await closeClient(client);
   }
 }
 
-/**
- * The shared PGLite instance (preview only), with `migrations/*.sql` applied.
- * Lets Better Auth persist to the SAME embedded DB as app data in preview (via a
- * Kysely dialect). Throws when `DATABASE_URL` is set (that path uses Neon).
- */
-export async function getPglite(): Promise<import("@electric-sql/pglite").PGlite> {
-  if (dbSource !== "pglite") {
-    throw new Error("getPglite() is only available on the PGLite fallback (no DATABASE_URL)");
-  }
-  await getSql();
-  const pg = await globalRef.__pgliteInstance__;
-  if (!pg) throw new Error("PGLite instance failed to initialize");
-  return pg;
+/** The unused sign-in scaffold (src/lib/auth/server.ts) still imports these. */
+export function getPglite(): never {
+  throw new Error("There is no embedded database on Workers.");
 }
-
-/**
- * Finish DB bootstrap before the server handles traffic.
- *
- * - **PGLite** (preview / no `DATABASE_URL`): open the in-memory DB and apply
- *   `migrations/*.sql`. Idempotent — concurrent callers share one promise.
- * - **Neon**: no-op (pool is created lazily on first query).
- *
- * Vite `configureServer` awaits this at dev startup; production imports of this
- * module kick it off immediately (see bottom of file).
- */
-export function ensureDbReady(): Promise<void> {
-  if (dbSource !== "pglite") return Promise.resolve();
-  return getSql().then(() => undefined);
-}
-
-// Server-only eager start: kick PGLite bootstrap as soon as this module loads in
-// Node. Client bundles never hit this path (`getSql` throws in the browser).
-const globalBoot = globalThis as typeof globalThis & {
-  __pgBootstrapPromise__?: Promise<void>;
-};
-if (typeof window === "undefined" && dbSource === "pglite") {
-  globalBoot.__pgBootstrapPromise__ ??= ensureDbReady().catch((err) => {
-    globalBoot.__pgBootstrapPromise__ = undefined;
-    console.error("[db] PGLite bootstrap failed:", err);
-    throw err;
-  });
-}
+export async function ensureDbReady(): Promise<void> {}

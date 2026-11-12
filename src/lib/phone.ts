@@ -219,6 +219,23 @@ export function eraseAcross(
 }
 
 /**
+ * A phone field's row as a save sends it. The country only means something
+ * with a number beside it: an empty row's flag is pre-selected for typing into,
+ * and saving drops the row anyway, so it mustn't count as an edit.
+ */
+export function phoneRowInput<Label, Country extends string>(row: {
+  label: Label;
+  value: string;
+  country: Country;
+}): { label: Label; value: string; country: Country | undefined } {
+  return {
+    label: row.label,
+    value: row.value,
+    country: row.value.trim() ? row.country || undefined : undefined,
+  };
+}
+
+/**
  * A saved number back in its field: the way its country writes it at home
  * ("020 7946 0018"), with its country in the picker. "+1" numbers keep their
  * "+1" when it was written.

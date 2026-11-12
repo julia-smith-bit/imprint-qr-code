@@ -1,0 +1,18 @@
+# Copy to .dev.vars for local development. .dev.vars is never committed.
+# Deployed values are set with: npx wrangler secret put NAME [--env staging]
+#
+# Local development needs a real Postgres, with db/migrations applied to it:
+#   docker run -d --name identicuz-pg -e POSTGRES_PASSWORD=dev -p 5433:5432 postgres:16
+#   DATABASE_URL=postgres://postgres:dev@localhost:5433/postgres npm run db:migrate
+# and its address in a file named .env (not this one), also never committed:
+#   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgres://postgres:dev@localhost:5433/postgres
+
+# Each at least 32 characters. Required on staging and production:
+#   IMPRINT_SESSION_SECRET
+#   IMPRINT_PASSCODE_PEPPER  (never changes once real accounts exist)
+#   IMPRINT_EMAIL_KEY        (never changes once real accounts exist)
+# Without them, local development uses fixed values and says so.
+
+# Email. Without these, local mail prints to the server log:
+#   RESEND_API_KEY
+#   IMPRINT_MAIL_FROM

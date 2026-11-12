@@ -84,19 +84,12 @@ export function allowRequest(
 }
 
 /**
- * Who is asking, for rate limits. Netlify sets `x-nf-client-connection-ip`
- * itself, so prefer it: the first `x-forwarded-for` entry is whatever the
- * client chose to send, which would let a script dodge every limit.
+ * Who is asking, for rate limits. Cloudflare sets `cf-connecting-ip` itself and
+ * overwrites anything a client sends. `x-forwarded-for` is whatever the client
+ * chose, which would let a script dodge every limit, so it's never read.
  */
 export function clientKey(request: Request): string {
-  const netlify = request.headers.get("x-nf-client-connection-ip")?.trim();
-  if (netlify) return netlify;
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
-  }
-  return request.headers.get("x-real-ip")?.trim() || "local";
+  return request.headers.get("cf-connecting-ip")?.trim() || "local";
 }
 
 /** The tagged-template query surface of `@/lib/db` (kept local for tests). */

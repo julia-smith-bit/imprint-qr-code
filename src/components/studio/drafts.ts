@@ -16,7 +16,7 @@ import {
 } from "@/lib/creations";
 import type { SocialPlatform } from "@/lib/socials";
 import { sameCrop, type ImageCrop } from "@/lib/crop";
-import { DEFAULT_PHONE_COUNTRY, phoneField } from "@/lib/phone";
+import { DEFAULT_PHONE_COUNTRY, phoneField, phoneRowInput } from "@/lib/phone";
 import type {
   ContactCovers,
   EditableCreation,
@@ -357,11 +357,7 @@ function contactInput(draft: ContactDraft): ContactInput {
     websiteRatio: draft.websiteCover.ratio ?? undefined,
     address: draft.address,
     note: draft.note,
-    phones: draft.phones.map(({ label, value, country }) => ({
-      label,
-      value,
-      country: country || undefined,
-    })),
+    phones: draft.phones.map(phoneRowInput),
     emails: draft.emails.map(({ label, value }) => ({ label, value })),
     links: draft.links.map((row) => ({
       id: row.key,

@@ -1,15 +1,24 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, notFound } from "@tanstack/react-router";
 import { ContactPageBody, MissingPage, PublicPageShell } from "@/components/public-page";
 import { pageBanner, useResolvedTheme } from "@/components/page-theme-context";
 import { usePageTracking } from "@/components/use-page-tracking";
 import { contactView } from "@/lib/contact-page";
 import { getPublicCreation } from "@/lib/creations.functions";
+import { NOINDEX, NOT_FOUND_TITLE } from "@/lib/page-meta";
 import { resolveTheme } from "@/lib/theme";
 
 export const Route = createFileRoute("/c/$id")({
-  loader: ({ params }) => getPublicCreation({ data: { id: params.id, kind: "contact" } }),
+  // A missing page throws notFound(), so the server answers a real 404.
+  loader: async ({ params }) => {
+    const page = await getPublicCreation({ data: { id: params.id, kind: "contact" } });
+    if (!page) throw notFound();
+    return page;
+  },
+  // Never indexed, found or not: contact pages hold phone numbers and emails
+  // (plans/master-plan.md ground rule 12). src/server.ts adds the header too.
   head: ({ loaderData }) => {
-    const contact = loaderData?.kind === "contact" ? loaderData.data : null;
+    if (!loaderData) return { meta: [NOT_FOUND_TITLE, NOINDEX] };
+    const contact = loaderData.kind === "contact" ? loaderData.data : null;
     const name = contact?.name ?? "";
     const role = [contact?.jobTitle, contact?.org].filter(Boolean).join(", ");
     const title = name ? `${name} · Identicuz` : "Contact · Identicuz";
@@ -17,24 +26,31 @@ export const Route = createFileRoute("/c/$id")({
     return {
       meta: [
         { title },
+        NOINDEX,
         { name: "description", content: description },
         { property: "og:title", content: title },
         { property: "og:description", content: description },
         { property: "og:type", content: "profile" },
-        { name: "theme-color", content: resolveTheme(loaderData?.theme).colors.background },
+        { name: "theme-color", content: resolveTheme(loaderData.theme).colors.background },
       ],
     };
   },
   component: ContactPage,
+  notFoundComponent: () => (
+    <PublicPageShell>
+      <MissingPage what="contact card" />
+    </PublicPageShell>
+  ),
 });
 
 function ContactPage() {
   const page = Route.useLoaderData();
   const { id } = Route.useParams();
   const { trackAction, trackClick, trackShare } = usePageTracking(id);
-  const theme = useResolvedTheme(page?.theme);
+  const theme = useResolvedTheme(page.theme);
 
-  if (!page || page.kind !== "contact") {
+  // getPublicCreation already checked the kind; this narrows the type.
+  if (page.kind !== "contact") {
     return (
       <PublicPageShell>
         <MissingPage what="contact card" />

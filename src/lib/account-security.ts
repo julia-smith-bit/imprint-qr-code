@@ -163,6 +163,99 @@ export async function recordEvent(
   await sql`insert into security_events (library_id, kind) values (${libraryId}, ${kind})`;
 }
 
+export type NewAccount = { libraryId: string; passcode: string; recoveryKey: string };
+
+/**
+ * A new account and both of its secrets, all or nothing: run it inside a
+ * transaction. The passcode and the recovery key are issued together, so no
+ * account ever exists without a way back in (plans/master-plan.md phase 1).
+ *
+ * Returns null when the username is already taken (by key) or, astronomically
+ * rarely, when the id or passcode collides; the caller tells the two apart.
+ */
+export async function insertAccount(
+  tx: SqlTag,
+  input: { libraryId: string; username: string; passcode: string },
+  pepper: string,
+): Promise<NewAccount | null> {
+  // The registry's claim rule first, so a held or reserved name reads as taken
+  // rather than failing the transaction (the trigger refuses it either way).
+  if (!(await usernameClaimable(tx, input.username, input.libraryId))) return null;
+  const codeHmac = await passcodeHmac(normalizePasscode(input.passcode), pepper);
+  // `on conflict do nothing` covers every unique key (username_key, id,
+  // code_hmac) without aborting the transaction.
+  const rows = await tx<{ id: string }>`
+    insert into libraries (id, code_hmac, username)
+    values (${input.libraryId}, ${codeHmac}, ${input.username})
+    on conflict do nothing
+    returning id
+  `;
+  if (!rows[0]) return null;
+  await recordUsernameEvent(tx, input.username, input.libraryId, "assigned");
+  const recoveryKey = await issueRecoveryKey(tx, input.libraryId, pepper);
+  await recordEvent(tx, input.libraryId, "recovery_key_created");
+  return { libraryId: input.libraryId, passcode: input.passcode, recoveryKey };
+}
+
+/**
+ * Whether `libraryId` may take this name under the registry's claim rule
+ * (`username_claimable`, migration 0019): no row, available, already this
+ * account's, or let go by this account in a rename. `libraryId` is null for an
+ * account not made yet. Held and reserved names read as taken, without saying
+ * why.
+ */
+export async function usernameClaimable(
+  sql: SqlTag,
+  username: string,
+  libraryId: string | null,
+): Promise<boolean> {
+  const rows = await sql<{ ok: boolean }>`
+    select username_claimable(${usernameKey(username)}, ${libraryId}::text) as ok
+  `;
+  return rows[0]?.ok === true;
+}
+
+export type UsernameEvent = "assigned" | "released" | "claimed" | "transferred" | "renamed" | "reclaimed";
+
+/** One line of a name's ownership history (append-only). */
+export async function recordUsernameEvent(
+  sql: SqlTag,
+  username: string,
+  libraryId: string | null,
+  event: UsernameEvent,
+  detail: string | null = null,
+): Promise<void> {
+  await sql`
+    insert into username_events (username, library_id, event, detail)
+    values (${username}, ${libraryId}, ${event}, ${detail})
+  `;
+}
+
+/**
+ * Give a library made before usernames its first name. Run inside a
+ * transaction. Returns "set", "taken" (by key, or held or reserved), or
+ * "already" when the library has a name (names never change once set).
+ */
+export async function claimFirstUsername(
+  tx: SqlTag,
+  libraryId: string,
+  username: string,
+): Promise<"set" | "taken" | "already"> {
+  const current = await tx<{ username: string | null }>`
+    select username from libraries where id = ${libraryId} for update
+  `;
+  if (!current[0]) return "already";
+  if (current[0].username) return "already";
+  if (!(await usernameClaimable(tx, username, libraryId))) return "taken";
+  const others = await tx`
+    select 1 from libraries where username_key = ${usernameKey(username)} and id <> ${libraryId}
+  `;
+  if (others.length > 0) return "taken";
+  await tx`update libraries set username = ${username} where id = ${libraryId}`;
+  await recordUsernameEvent(tx, username, libraryId, "assigned");
+  return "set";
+}
+
 export type RecoveredLibrary = {
   libraryId: string;
   username: string;
