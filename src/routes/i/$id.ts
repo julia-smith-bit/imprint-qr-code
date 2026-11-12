@@ -21,10 +21,11 @@ async function serveImage(id: string, request: Request): Promise<Response> {
   if (cached) return new Response(cached.body, cached);
 
   const { getSql } = await import("@/lib/db");
+  const { servableImage } = await import("@/lib/public-creation");
   const sql = await getSql();
-  // The row says whether the image exists. Its bytes alone don't.
-  const rows = await sql<{ id: string }>`select id from images where id = ${id}`;
-  if (!rows[0]) return notFound();
+  // The row says whether the image exists (its bytes alone don't), and its
+  // account's state whether it may be shown: not while deleting or suspended.
+  if (!(await servableImage(sql, id))) return notFound();
   const { images } = await import("@/lib/image-store.server");
   const bytes = await (await images()).get(id);
   // Re-sniff on the way out: the stored MIME is never trusted on its own.

@@ -11,6 +11,7 @@ import {
 } from "@/lib/analytics";
 import { contactTargets, linksTargets, parseContactData, parseLinksData } from "@/lib/creations";
 import { hashIp } from "@/lib/ip-hash";
+import { publicEventPage } from "@/lib/public-creation";
 import { allowRequest, allowRequestDb, clientKey } from "@/lib/rate-limit";
 import { passcodePepper } from "@/lib/secrets.server";
 import { visitorHash } from "@/lib/visitor-hash";
@@ -56,10 +57,8 @@ export async function recordEvent(request: Request, body: unknown): Promise<void
   const ipKey = hashIp(ip, passcodePepper());
   if (!(await allowRequestDb(sql, `ev:${ipKey}:${event.creationId}`, PAGE_LIMIT, now)).ok) return;
 
-  const rows = await sql<{ library_id: string; kind: string; data: string }>`
-    select library_id, kind, data from creations where id = ${event.creationId}
-  `;
-  const page = rows[0];
+  // Only pages that are public right now (the library_access view) count visits.
+  const page = await publicEventPage(sql, event.creationId);
   if (!page) return;
 
   let targetUrl: string | null = null;

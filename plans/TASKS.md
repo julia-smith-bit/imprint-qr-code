@@ -52,7 +52,7 @@ These are in the code and covered by unit tests: typecheck clean, 430/430 tests 
 
 ## Session 1 — 11 Nov 2026: fix what's live now (security hardening, no migration)
 
-Master plan phase 1 leftovers. Built on `cloudflare-port`. **Deployed to staging** (version `696fe168`, 11 Nov 2026) from the **uncommitted** working copy. **Not on production yet:** identicuz.com still has the old behaviour.
+Master plan phase 1 leftovers. Built on `cloudflare-port`, **committed locally as `0ca91c5`** (not pushed), and **deployed to staging** (version `696fe168`, 11 Nov 2026; same code as the commit). **Not on production yet:** identicuz.com still has the old behaviour.
 
 Each item says where Claude checked it: **local** (dev server + Docker database) and/or **staging** (studio.staging.identicuz.com, rechecked 11 Nov 2026).
 
@@ -66,7 +66,8 @@ Each item says where Claude checked it: **local** (dev server + Docker database)
 - [~] **Look-alike check for reserved names:** `0`→o, `5`→s, `rn`→m, `1`→l or i. `adm1n`, `supp0rt`, `rnoderator`, `r00t` are refused; `turnover`, `r00tbeer`, `pr1ya` are fine. *Checked: unit tests, staging (`adm1n`, `supp0rt`, `rnoderator` refused; `turnover-check`, `r00tbeer-fan` available).*
 - [~] **3-character decision recorded** in the master plan (D4, phase 3, threats table, section 11). *Checked: in the file.*
 - [~] **Deploy session 1 to staging:** version `696fe168`, 11 Nov 2026, live at 100%. Nothing in the code changed after it was built. *Checked: `wrangler deployments list`.*
-- [ ] **Commit session 1, then deploy to production,** once you've checked staging.
+- [~] **Commit session 1:** `0ca91c5` on `cloudflare-port`, local only (not pushed), 11 Nov 2026.
+- [ ] **Deploy session 1 to production,** once you've checked staging.
 - [ ] **Remove the staging test account `@smoke-nov11`** and its test contact page, if you want (left there for now).
 
 **How to check it yourself** on https://studio.staging.identicuz.com (or locally: `npm run dev -- --port 8090`, with the `identicuz-pg` Docker database):
@@ -94,25 +95,43 @@ Nothing here is code. Without it, email recovery, alerts, the company-name claim
 - [ ] **Keep copies of the production pepper, session secret and email key** in your password manager plus an offline copy. They can never change now (ground rule 3).
 - [ ] **Try on staging, then on production:** add an email, get the code, get an alert after replacing the passcode, run an email recovery and cancel it by unlocking, open `/admin`.
 
-## Session 3: username registry and account states (migration 0019)
+## Session 3 — 11 Nov 2026: username registry and account states (migration 0019)
 
-Master plan phase 3, database half. One migration, tested on PGlite with 0002–0018 applied.
+Master plan phase 3, database half. Built on `cloudflare-port` on top of session 1's commit `0ca91c5`. **Not committed, not on staging, not on production.** Checked locally only (unit tests, PGlite, and the dev server on the Docker database with 0019 applied).
 
-- [ ] **Migration `0019_usernames_and_states.sql`:**
+- [~] **Migration `db/migrations/0019_usernames_and_states.sql`** (additive only):
   - `libraries`: `erase_after`, `suspended_at`, `suspended_reason`, `last_active_at`, `home_creation_id`, `home_indexable`
-  - `creations`: `unique (id, library_id)` + composite foreign key for the Home page
-  - `usernames` registry keyed by `username_key` (`owned`, `held`, `reserved`, `available`), backfilled from `libraries`, with reserved rows for brand look-alikes and former names. **This replaces usernames.md's `username_holds` table** (master plan wins).
-  - extend the existing `username_events` (0015) with `assigned`, `claimed`, `released`, `transferred`, `reclaimed`; don't create it again
-  - `codes` (8 characters, never deleted, one Home code per account)
-  - `reports`, `admin_actions` (UPDATE/DELETE refused by trigger)
-  - all future `security_events` kinds in one constraint change
-  - `page_events.entry`, clear `rate_limits`
-  - `library_access` view, version 1 (`deleting`, `suspended`, `active`)
-- [ ] **Claim rule as a whitelist:** `createAccount` and `claimUsername` claim the registry row, set `libraries.username` and write `assigned`, in one transaction. `checkUsername` says held/reserved names are "taken", without saying why.
-- [ ] **`getSession` returns `state`; `requireActiveSession()`** wraps every write (save, delete, Home page, claim, passcode, recovery key, email).
-- [ ] **`last_active_at`** updated on save, and on unlock at most hourly.
-- [ ] **Every public read goes through `library_access`:** `getPublicCreation`, vCard, analytics events, `/i/<id>` (refuses only `deleting` and `suspended`).
-- [ ] **State tests:** every combination of `erase_after` and `suspended_at` against every public reader.
+  - `usernames` registry keyed by `username_key` (`owned`, `held`, `reserved`, `available`), backfilled from `libraries`, plus reserved rows for `identicuz`, `identicus`, `identikuz`, `identicuzz`, `identicuzofficial`, `imprint`, `lyynki`, `gnarkly`. **Replaces usernames.md's `username_holds` table.**
+  - `username_events` (from 0015) gains `reclaimed`, and one `assigned` row per name in use
+  - `codes` (8 characters without look-alikes, never deleted, one Home code per account)
+  - `reports`; `admin_actions` (append-only by trigger)
+  - every later `security_events` kind in one constraint change
+  - `page_events.entry`; `rate_limits` cleared
+  - `library_access` view, version 1 (`active`, `suspended`, `deleting`)
+  - *Checked: PGlite (fresh database and on top of existing names), local Docker Postgres 16 with existing accounts.*
+  - *Different from the plan:*
+    - **The Home page link is a plain foreign key plus a trigger** (must be one of the account's own Link Hubs), not the composite key `unique (id, library_id)`. The composite key's `on delete set null (column)` needs Postgres 15+, and I couldn't confirm Neon's version from here.
+    - **A database trigger keeps the registry in step with `libraries.username`.** It covers every path that writes a name, company-name grants and withdrawals included, and refuses a held or reserved name even if the app forgot to check. So `libraries.username` stays, and the planned later "drop `libraries.username`" migration may never be needed.
+    - **New column `usernames.previous_library_id`:** a name let go by a rename (a company grant) is held for that account only, so a withdrawal can give it back. After an erase it's empty, so nobody can take the name (D5).
+    - **An account can't be deleted while it still owns a name** (database check). Session 6's erase step must release the name first.
+- [~] **Claim rule as a whitelist** (`username_claimable` in SQL, `usernameClaimable` / `claimFirstUsername` in `src/lib/account-security.ts`): a name is free only with no row, `available`, already yours, or let go by you in a rename. Sign-up and claiming a name write the name, its registry row and an `assigned` event in one transaction. Held and reserved names say "That username is taken." without the reason. *Checked: PGlite; local picker (`held-name` → taken; `brand-new-name` → available).*
+- [~] **`getSession` returns `state`; `requireActiveSession()`** (`src/lib/session.server.ts`, `src/lib/account-access.ts`). Writes refused for suspended, deleting (and later lapsed) accounts: save, delete page, claim a name, new passcode, new recovery key, add/confirm/remove email, every company-name request step. Signing in, Lock, recovery still work. *Checked: local, suspended account signs in, save refused with "Your account is suspended…", nothing saved.*
+- [~] **`last_active_at`** updated on every save, and on unlock at most once an hour.
+- [~] **Every public read goes through `library_access`** (`src/lib/public-creation.ts`): Link Hub and contact pages, vCard, analytics events, `/i/<id>` (refuses only deleting and suspended). *Checked: PGlite for each reader; local, a suspended or deleting account's page and vCard answer 404, and come back when cleared.*
+  - *Known gap until session 5:* an image already in Cloudflare's edge cache keeps being served for up to a day after a suspension, because a cache hit never reaches the database. Session 5's cache purge closes it.
+- [~] **State tests:** every combination of `erase_after` and `suspended_at` against every public reader, plus the Home trigger, codes, the admin log and the new kinds (`src/lib/usernames-and-states.test.ts`, 22 tests).
+- [ ] **Commit session 3.**
+- [ ] **Run 0019 on staging, deploy, and check there.** Needs the staging database's direct Neon address (`DATABASE_URL`) to run `npm run db:migrate` from this computer, or the GitHub deploy workflow. Migration first, then the code.
+- [ ] **Production:** after staging is checked, same order.
+
+**How to check it yourself** (once it's on staging; locally now with `npm run dev -- --port 8090`):
+1. Sign up a new account: it works as before (both secrets shown).
+2. Pick usernames: an existing one with `-`/`_` swapped (e.g. `tester_two`) says "taken"; a new one is available.
+3. Everything else in the studio and My creations behaves as before: save, edit, delete a page, Lock, unlock.
+
+Suspension and deletion have no buttons yet (sessions 5 and 6), so those states can only be tried by editing the database.
+
+**Session log:** typecheck clean; 466 tests pass (22 new); lint has no new warnings; production build and public-bundle check pass. Local Docker database: 0019 applied over two existing accounts (both backfilled as owned, with history); new sign-up `@tester-two` got its registry row, history and recovery key; suspending it took its page and vCard offline (404), kept sign-in working, refused saving with the suspended message; the deleting state did the same; clearing both brought the page back; a held name read as "taken" in the picker. One existing test was narrowed (`org-claims.test.ts` now checks only 0015's rename rows), since 0019 adds history rows.
 
 ## Session 4: Home pages at `/@name` and permanent QR codes
 
@@ -169,8 +188,10 @@ Master plan phase 4.
 
 ## Next up
 
-**Now: session 3**, the username registry and account states (migration 0019), started 11 Nov 2026.
+**Now:** session 3 is built and checked locally. Next for it: commit, then run migration 0019 on staging and deploy there (needs the staging database address, or the GitHub workflow), then you check it.
 
-**Waiting for you:** your check of session 1 on staging, then commit and production.
+**Waiting for you:** your check of session 1 on staging, then production.
+
+**After that: session 4**, Home pages at `/@name` and permanent QR codes (`/h/<code>`), built on session 3's tables.
 
 **Must come back to:** session 2 (see IMPORTANT at the top).

@@ -25,6 +25,7 @@ import {
 import { entitlementsFor } from "@/lib/entitlements";
 import { IMAGE_ID_LENGTH, decodeImageDataUrl, isImageId } from "@/lib/images";
 import { isPasscodeShape, normalizePasscode } from "@/lib/library";
+import { canWrite, readOnlyMessage } from "@/lib/account-access";
 import { DB_LIMITS, HUB_SAVE_MAX, allowRequest, clientKey } from "@/lib/rate-limit";
 import {
   applyEntitlements,
@@ -254,6 +255,8 @@ export const saveCreation = createServerFn({ method: "POST" })
     const current = await session();
     if (!current) throw new Error(data.id ? LOCKED_MESSAGE : NEEDS_ACCOUNT);
     if (!current.username) throw new Error(NEEDS_ACCOUNT);
+    // Suspended, deleting and lapsed accounts are read-only (library_access).
+    if (!canWrite(current.state)) throw new Error(readOnlyMessage(current.state));
     const libraryId = current.libraryId;
     const entitlements = entitlementsFor(libraryId);
     // Counted per account in the database, so every function instance agrees.
@@ -514,6 +517,8 @@ export const saveCreation = createServerFn({ method: "POST" })
       returning id
     `;
     await removeImageObjects(dropped.map((row) => row.id));
+    // Saving is use: accounts nobody uses expire later (plans/master-plan.md D7).
+    await sql`update libraries set last_active_at = now() where id = ${libraryId}`;
 
     return {
       id,
@@ -715,6 +720,11 @@ export const unlockLibrary = createServerFn({ method: "POST" })
       const { logSecurityEvent } = await import("@/lib/security-events.server");
       await logSecurityEvent(sql, library.id, "email_recovery_cancelled");
     }
+    // Unlocking is use too; written at most hourly, to save writes.
+    await sql`
+      update libraries set last_active_at = now()
+      where id = ${library.id} and last_active_at < now() - interval '1 hour'
+    `;
     const { startSession } = await import("@/lib/session.server");
     return {
       expiresAt: startSession(library.id, library.sessionVersion),
@@ -765,6 +775,7 @@ export const deleteCreation = createServerFn({ method: "POST" })
     await assertSameOrigin();
     const current = await session();
     if (!current) throw new Error(LOCKED_MESSAGE);
+    if (!canWrite(current.state)) throw new Error(readOnlyMessage(current.state));
     if (!isCreationId(data.id)) throw new Error("This page doesn't exist.");
     const sql = await db();
     // Images go with it: the rows cascade, the bytes have to be listed first.

@@ -19,7 +19,7 @@ import {
   verifiedEmail,
   type EmailKeys,
 } from "./account-email.ts";
-import { recordEvent, type SqlTag } from "./account-security.ts";
+import { recordEvent, usernameClaimable, type SqlTag } from "./account-security.ts";
 import { pepperedHash } from "./library.ts";
 import type { ProtectedCompany } from "./protected-names.data.ts";
 import { companiesForHandle, protectedCompany } from "./protected-names.ts";
@@ -550,6 +550,11 @@ export async function grantClaim(
     where username_key = ${usernameKey(claim.handle)} and id <> ${claim.library_id}
   `;
   if (held.length > 0) throw new ClaimError(`@${claim.handle} already belongs to another account.`);
+  // The registry too (migration 0019): a held or reserved handle needs an
+  // admin to free it first.
+  if (!(await usernameClaimable(tx, claim.handle, claim.library_id))) {
+    throw new ClaimError(`@${claim.handle} is held or reserved in the username registry.`);
+  }
   const current = await tx<{ username: string | null }>`
     select username from libraries where id = ${claim.library_id} for update
   `;
@@ -594,11 +599,18 @@ export async function revokeClaim(
   if (claim.status !== "granted") throw new ClaimError("Only a granted name can be withdrawn.");
   let restored: string | null = null;
   if (claim.previous_username) {
+    // The old name was held for this account when the grant renamed it, so it
+    // comes back unless an admin has since given it away.
     const taken = await tx`
       select 1 from libraries
       where username_key = ${usernameKey(claim.previous_username)} and id <> ${claim.library_id}
     `;
-    if (taken.length === 0) restored = claim.previous_username;
+    if (
+      taken.length === 0 &&
+      (await usernameClaimable(tx, claim.previous_username, claim.library_id))
+    ) {
+      restored = claim.previous_username;
+    }
   }
   await tx`
     update libraries set username = ${restored}

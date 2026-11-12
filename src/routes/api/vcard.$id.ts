@@ -8,22 +8,19 @@ async function serveVCard(id: string): Promise<Response> {
   const notFound = new Response("Not found", { status: 404 });
   if (!isCreationId(id)) return notFound;
   const { getSql } = await import("@/lib/db");
+  const { publicContactData, servableImage } = await import("@/lib/public-creation");
   const sql = await getSql();
-  const rows = await sql<{ kind: string; data: string }>`
-    select kind, data from creations where id = ${id}
-  `;
-  const row = rows[0];
-  if (!row || row.kind !== "contact") return notFound;
-  const contact = parseContactData(row.data);
+  // Only while the account is live (the library_access view).
+  const data = await publicContactData(sql, id);
+  if (data === null) return notFound;
+  const contact = parseContactData(data);
   if (!contact) return notFound;
   // The photo travels inside the card; contacts apps read JPEG and PNG.
   let photo: { mime: "image/jpeg" | "image/png"; base64: string } | undefined;
   if (contact.photoImageId) {
-    const rows = await sql<{ id: string }>`
-      select id from images where id = ${contact.photoImageId} and creation_id = ${id}
-    `;
+    const servable = await servableImage(sql, contact.photoImageId, id);
     const { images } = await import("@/lib/image-store.server");
-    const bytes = rows[0] ? await (await images()).get(rows[0].id) : null;
+    const bytes = servable ? await (await images()).get(contact.photoImageId) : null;
     const mime = bytes ? sniffImageMime(bytes) : null;
     if (bytes && (mime === "image/jpeg" || mime === "image/png")) {
       photo = { mime, base64: Buffer.from(bytes).toString("base64") };

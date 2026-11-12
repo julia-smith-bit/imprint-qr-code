@@ -46,9 +46,9 @@ async function friendly<T>(work: () => Promise<T>): Promise<T> {
 
 /** The signed-in library, with a username and not frozen by a recent recovery. */
 async function owner() {
-  const { getSession } = await import("@/lib/session.server");
-  const current = await getSession();
-  if (!current) throw new Error(LOCKED);
+  // Every caller changes something, so read-only accounts are refused here.
+  const { requireActiveSession } = await import("@/lib/session.server");
+  const current = await requireActiveSession(LOCKED);
   if (!current.username) throw new Error("Choose a username first.");
   const { isFrozen } = await import("@/lib/account-security");
   if (await isFrozen(await db(), current.libraryId, new Date())) {

@@ -48,10 +48,14 @@ const LOCKED = "Unlock My creations with your passcode first.";
 
 type Sql = Awaited<ReturnType<typeof db>>;
 
+/**
+ * Whether someone new can't have this name: owned (by key, so "john-doe",
+ * "john_doe" and "johndoe" are one name), held or reserved in the registry.
+ * Held and reserved names get the same answer as taken, never the reason.
+ */
 async function usernameTaken(sql: Sql, username: string): Promise<boolean> {
-  // By key: "john-doe", "john_doe" and "johndoe" are one name.
-  const rows = await sql`select 1 from libraries where username_key = ${usernameKey(username)}`;
-  return rows.length > 0;
+  const { usernameClaimable } = await security();
+  return !(await usernameClaimable(sql, username, null));
 }
 
 /** Normalize and validate a name being picked, or throw the reason as a friendly message. */
@@ -166,29 +170,27 @@ export const claimUsername = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ username: string }> => {
     const { assertSameOrigin, enforceLimit } = await guard();
     assertSameOrigin();
-    const { getSession } = await sessions();
-    const current = await getSession();
-    if (!current) throw new Error(LOCKED);
+    const { requireActiveSession } = await sessions();
+    const current = await requireActiveSession(LOCKED);
     if (current.username) {
       throw new Error(`Your username is already @${current.username}.`);
     }
     const username = await requireUsername(data.username);
     await enforceLimit("claim-username", DB_LIMITS.claimUsername, SLOW_DOWN);
 
-    const sql = await db();
-    let rows: { username: string }[];
+    const { withTransaction } = await import("@/lib/db");
+    const { claimFirstUsername, isUniqueViolation } = await security();
+    let outcome: "set" | "taken" | "already";
     try {
-      // `username is null`: once set, a username never changes.
-      rows = await sql<{ username: string }>`
-        update libraries set username = ${username}
-        where id = ${current.libraryId} and username is null
-        returning username
-      `;
+      // The name, the registry row and its history, all or nothing.
+      outcome = await withTransaction((tx) => claimFirstUsername(tx, current.libraryId, username));
     } catch (error) {
-      if (await usernameTaken(sql, username)) throw new Error(TAKEN);
+      // Someone took it between the check and the write.
+      if (isUniqueViolation(error)) throw new Error(TAKEN);
       throw error;
     }
-    if (!rows[0]) throw new Error("Your username is already set.");
+    if (outcome === "taken") throw new Error(TAKEN);
+    if (outcome === "already") throw new Error("Your username is already set.");
     return { username };
   });
 
@@ -226,9 +228,8 @@ export const replacePasscode = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<NewPasscodeResult> => {
     const { assertSameOrigin, enforceLimit } = await guard();
     assertSameOrigin();
-    const { getSession, startSession } = await sessions();
-    const current = await getSession();
-    if (!current) throw new Error(LOCKED);
+    const { requireActiveSession, startSession } = await sessions();
+    const current = await requireActiveSession(LOCKED);
     if (!current.username) throw new Error("Choose a username first.");
     await enforceLimit(
       "replace-passcode",
@@ -270,9 +271,8 @@ export const createRecoveryKey = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<RecoveryKeyResult> => {
     const { assertSameOrigin } = await guard();
     assertSameOrigin();
-    const { getSession } = await sessions();
-    const current = await getSession();
-    if (!current) throw new Error(LOCKED);
+    const { requireActiveSession } = await sessions();
+    const current = await requireActiveSession(LOCKED);
     if (!current.username) throw new Error("Choose a username first.");
     const { requireStepUp } = await import("@/lib/step-up.server");
     await requireStepUp(current.libraryId, data?.proof);
