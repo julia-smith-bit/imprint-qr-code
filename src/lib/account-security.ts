@@ -163,6 +163,36 @@ export async function recordEvent(
   await sql`insert into security_events (library_id, kind) values (${libraryId}, ${kind})`;
 }
 
+export type NewAccount = { libraryId: string; passcode: string; recoveryKey: string };
+
+/**
+ * A new account and both of its secrets, all or nothing: run it inside a
+ * transaction. The passcode and the recovery key are issued together, so no
+ * account ever exists without a way back in (plans/master-plan.md phase 1).
+ *
+ * Returns null when the username is already taken (by key) or, astronomically
+ * rarely, when the id or passcode collides; the caller tells the two apart.
+ */
+export async function insertAccount(
+  tx: SqlTag,
+  input: { libraryId: string; username: string; passcode: string },
+  pepper: string,
+): Promise<NewAccount | null> {
+  const codeHmac = await passcodeHmac(normalizePasscode(input.passcode), pepper);
+  // `on conflict do nothing` covers every unique key (username_key, id,
+  // code_hmac) without aborting the transaction.
+  const rows = await tx<{ id: string }>`
+    insert into libraries (id, code_hmac, username)
+    values (${input.libraryId}, ${codeHmac}, ${input.username})
+    on conflict do nothing
+    returning id
+  `;
+  if (!rows[0]) return null;
+  const recoveryKey = await issueRecoveryKey(tx, input.libraryId, pepper);
+  await recordEvent(tx, input.libraryId, "recovery_key_created");
+  return { libraryId: input.libraryId, passcode: input.passcode, recoveryKey };
+}
+
 export type RecoveredLibrary = {
   libraryId: string;
   username: string;

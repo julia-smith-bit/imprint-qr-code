@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, notFound } from "@tanstack/react-router";
 import {
   LinkHubContent,
   LogoCard,
@@ -12,15 +12,22 @@ import {
 import { pageBanner, useResolvedTheme } from "@/components/page-theme-context";
 import { usePageTracking } from "@/components/use-page-tracking";
 import { getPublicCreation } from "@/lib/creations.functions";
+import { NOINDEX, NOT_FOUND_TITLE } from "@/lib/page-meta";
 import type { LinksData, PageLayout } from "@/lib/creations";
 import { isPageLayout } from "@/lib/page-view";
 import { pageBlocks, pageSocials } from "@/lib/link-hub";
 import { resolveTheme } from "@/lib/theme";
 
 export const Route = createFileRoute("/l/$id")({
-  loader: ({ params }) => getPublicCreation({ data: { id: params.id, kind: "links" } }),
+  // A missing page throws notFound(), so the server answers a real 404.
+  loader: async ({ params }) => {
+    const page = await getPublicCreation({ data: { id: params.id, kind: "links" } });
+    if (!page) throw notFound();
+    return page;
+  },
   head: ({ loaderData }) => {
-    const title = loaderData?.title ? `${loaderData.title} · Identicuz` : "Links · Identicuz";
+    if (!loaderData) return { meta: [NOT_FOUND_TITLE, NOINDEX] };
+    const title = loaderData.title ? `${loaderData.title} · Identicuz` : "Links · Identicuz";
     const bio = loaderData?.kind === "links" ? loaderData.data.bio : "";
     const description =
       bio.replace(/\s+/g, " ").slice(0, 160) ||
@@ -32,20 +39,26 @@ export const Route = createFileRoute("/l/$id")({
         { property: "og:title", content: title },
         { property: "og:description", content: description },
         { property: "og:type", content: "website" },
-        { name: "theme-color", content: resolveTheme(loaderData?.theme).colors.background },
+        { name: "theme-color", content: resolveTheme(loaderData.theme).colors.background },
       ],
     };
   },
   component: LinksPage,
+  notFoundComponent: () => (
+    <PublicPageShell>
+      <MissingPage what="link list" />
+    </PublicPageShell>
+  ),
 });
 
 function LinksPage() {
   const page = Route.useLoaderData();
   const { id } = Route.useParams();
   const { trackClick, trackShare } = usePageTracking(id);
-  const theme = useResolvedTheme(page?.theme);
+  const theme = useResolvedTheme(page.theme);
 
-  if (!page || page.kind !== "links") {
+  // getPublicCreation already checked the kind; this narrows the type.
+  if (page.kind !== "links") {
     return (
       <PublicPageShell>
         <MissingPage what="link list" />

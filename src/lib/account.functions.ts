@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import type { EmailStatus } from "@/lib/account-email";
 import type { SecurityState } from "@/lib/account-security";
 import { CREATION_ID_LENGTH, randomId } from "@/lib/creations";
-import { generatePasscode, normalizePasscode, passcodeHmac } from "@/lib/library";
+import { generatePasscode } from "@/lib/library";
 import { DB_LIMITS } from "@/lib/rate-limit";
 import {
   isStoredUsernameShape,
@@ -108,9 +108,12 @@ export const checkUsername = createServerFn({ method: "GET" })
 
 export type NewPasscodeResult = { username: string; passcode: string; expiresAt: number };
 
+/** A new account: the passcode and the recovery key, each shown once. */
+export type NewAccountResult = NewPasscodeResult & { recoveryKey: string };
+
 export const createAccount = createServerFn({ method: "POST" })
   .validator((input: { username: string }) => input)
-  .handler(async ({ data }): Promise<NewPasscodeResult> => {
+  .handler(async ({ data }): Promise<NewAccountResult> => {
     const { assertSameOrigin, enforceLimit } = await guard();
     assertSameOrigin();
     const username = await requireUsername(data.username);
@@ -131,20 +134,26 @@ export const createAccount = createServerFn({ method: "POST" })
 
     const sql = await db();
     const pepper = (await secrets()).passcodePepper();
+    const { withTransaction } = await import("@/lib/db");
+    const { insertAccount } = await security();
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const passcode = generatePasscode();
-      const libraryId = randomId(CREATION_ID_LENGTH);
-      // `on conflict do nothing` covers both unique keys: a taken username, or
-      // an (astronomically unlikely) id/passcode collision worth retrying.
-      const rows = await sql<{ id: string }>`
-        insert into libraries (id, code_hmac, username)
-        values (${libraryId}, ${await passcodeHmac(normalizePasscode(passcode), pepper)}, ${username})
-        on conflict do nothing
-        returning id
-      `;
-      if (rows[0]) {
-        return { username, passcode, expiresAt: startSession(libraryId, 1) };
+      // The account, its passcode and its recovery key, all or nothing.
+      const created = await withTransaction((tx) =>
+        insertAccount(
+          tx,
+          { libraryId: randomId(CREATION_ID_LENGTH), username, passcode: generatePasscode() },
+          pepper,
+        ),
+      );
+      if (created) {
+        return {
+          username,
+          passcode: created.passcode,
+          recoveryKey: created.recoveryKey,
+          expiresAt: startSession(created.libraryId, 1),
+        };
       }
+      // Taken, or an (astronomically unlikely) id/passcode collision worth retrying.
       if (await usernameTaken(sql, username)) throw new Error(TAKEN);
     }
     throw new Error("Could not create your account. Try again.");

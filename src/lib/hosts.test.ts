@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { hostConfig, publicOriginFrom, routeHost } from "./hosts.ts";
+import { hostConfig, neverIndexed, publicOriginFrom, routeHost } from "./hosts.ts";
 
 const config = hostConfig("https://identicuz.com", "https://studio.identicuz.com");
 const route = (host: string, path: string, method = "GET", search = "") =>
@@ -106,5 +106,17 @@ describe("publicOriginFrom", () => {
   it("leaves any other host alone", () => {
     assert.equal(publicOriginFrom("http://localhost:8080"), "http://localhost:8080");
     assert.equal(publicOriginFrom("https://identicuz.com"), "https://identicuz.com");
+  });
+});
+
+describe("neverIndexed", () => {
+  it("hides contact pages and vCards, which hold phone numbers and emails", () => {
+    assert.equal(neverIndexed("/c/abcdefghijklmnop"), true);
+    assert.equal(neverIndexed("/api/vcard/abcdefghijklmnop"), true);
+  });
+  it("leaves Link Hubs and other pages to the usual rules", () => {
+    for (const path of ["/l/abc", "/h/abc", "/@cozimo", "/", "/contact", "/i/abc"]) {
+      assert.equal(neverIndexed(path), false, path);
+    }
   });
 });

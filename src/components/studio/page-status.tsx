@@ -95,7 +95,7 @@ export function PasscodeCallout({
               : `Welcome, @${username}. `}
             {replaced
               ? "Identicuz can't show it again."
-              : "The passcode unlocks your pages from any device. Identicuz can't show it again. Next, make a recovery key in My creations, in case you lose it."}
+              : "The passcode unlocks your pages from any device. Identicuz can't show it again. Next comes your recovery key, in case you lose it."}
           </p>
         </div>
       </div>
@@ -278,6 +278,30 @@ Lost your passcode? Open ${window.location.origin}/library, choose "Lost your pa
         Done
       </Button>
     </div>
+  );
+}
+
+/**
+ * Right after sign-up: the passcode (offered to the password manager), then
+ * the recovery key. Two screens and two downloads on purpose: a file holding
+ * both would be lost or stolen together. `onDone` runs once both were saved.
+ */
+export function NewAccountSecrets({
+  username,
+  passcode,
+  recoveryKey,
+  onDone,
+}: {
+  username: string;
+  passcode: string;
+  recoveryKey: string;
+  onDone: () => void;
+}) {
+  const [step, setStep] = useState<"passcode" | "key">("passcode");
+  return step === "passcode" ? (
+    <PasscodeCallout passcode={passcode} username={username} onDone={() => setStep("key")} />
+  ) : (
+    <RecoveryKeyCallout recoveryKey={recoveryKey} username={username} onDone={onDone} />
   );
 }
 

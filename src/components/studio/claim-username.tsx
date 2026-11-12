@@ -13,7 +13,14 @@ import { USERNAME_MAX, normalizeUsername, usernameProblem } from "@/lib/username
 
 const CHECK_DELAY_MS = 400;
 
-export type AccountCreated = { username: string; passcode?: string };
+/** A new account carries its passcode and recovery key; a claimed name carries neither. */
+export type AccountCreated = {
+  username: string;
+  passcode?: string;
+  recoveryKey?: string;
+  /** When the new account's session ends. */
+  expiresAt?: number;
+};
 
 /**
  * Step one for a new creator ("create": makes the account and its passcode),
@@ -115,7 +122,7 @@ export function ClaimUsername({
           </h2>
           <p className="text-sm text-muted-foreground">
             {mode === "create"
-              ? "It names your Identicuz account. Next you'll get a passcode that unlocks your pages from any device."
+              ? "It names your Identicuz account. Next you'll get a passcode that unlocks your pages from any device, and a recovery key in case you lose it."
               : "Identicuz accounts now have a username. Pick yours to keep saving pages."}
           </p>
         </div>

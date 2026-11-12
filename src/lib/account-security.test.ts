@@ -5,6 +5,7 @@ import { PGlite, type Transaction } from "@electric-sql/pglite";
 import {
   FREEZE_MS,
   findByPasscode,
+  insertAccount,
   isFrozen,
   issueRecoveryKey,
   passcodeMatches,
@@ -89,6 +90,46 @@ describe("recovery keys", () => {
     assert.match(key, /^[0-9A-HJKMNP-TV-Z]{5}(-[0-9A-HJKMNP-TV-Z]{5}){4}$/);
     assert.equal(isRecoveryKeyShape(normalizeRecoveryKey(key.toLowerCase())), true);
     assert.equal(isRecoveryKeyShape(normalizeRecoveryKey(generatePasscode())), false);
+  });
+});
+
+describe("creating an account", () => {
+  it("issues the passcode and the recovery key together, and both work", async () => {
+    const { db, sql, transaction } = await database();
+    const passcode = generatePasscode();
+    const created = await transaction((tx) =>
+      insertAccount(tx, { libraryId: "aaaaaaaaaaaaaaaa", username: "alice", passcode }, PEPPER),
+    );
+    assert.ok(created);
+    assert.equal(created.passcode, passcode);
+    assert.equal(isRecoveryKeyShape(normalizeRecoveryKey(created.recoveryKey)), true);
+
+    const found = await findByPasscode(sql, normalizePasscode(passcode), PEPPER);
+    assert.equal(found?.id, "aaaaaaaaaaaaaaaa");
+    assert.equal((await securityState(sql, "aaaaaaaaaaaaaaaa", NOW)).hasRecoveryKey, true);
+
+    const recovered = await transaction((tx) =>
+      recoverWithKey(tx, { username: "alice", recoveryKey: created.recoveryKey }, PEPPER, NOW),
+    );
+    assert.equal(recovered?.libraryId, "aaaaaaaaaaaaaaaa");
+    await db.close();
+  });
+
+  it("makes nothing when the username is taken by key", async () => {
+    const { db, sql, transaction } = await database();
+    await account(sql, "aaaaaaaaaaaaaaaa", "john-doe");
+    const created = await transaction((tx) =>
+      insertAccount(
+        tx,
+        { libraryId: "bbbbbbbbbbbbbbbb", username: "john_doe", passcode: generatePasscode() },
+        PEPPER,
+      ),
+    );
+    assert.equal(created, null);
+    const libraries = await sql`select id from libraries where id = 'bbbbbbbbbbbbbbbb'`;
+    const keys = await sql`select 1 from recovery_keys where library_id = 'bbbbbbbbbbbbbbbb'`;
+    assert.equal(libraries.length + keys.length, 0);
+    await db.close();
   });
 });
 

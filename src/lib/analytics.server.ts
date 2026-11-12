@@ -10,7 +10,9 @@ import {
   sanitizeEvent,
 } from "@/lib/analytics";
 import { contactTargets, linksTargets, parseContactData, parseLinksData } from "@/lib/creations";
+import { hashIp } from "@/lib/ip-hash";
 import { allowRequest, allowRequestDb, clientKey } from "@/lib/rate-limit";
+import { passcodePepper } from "@/lib/secrets.server";
 import { visitorHash } from "@/lib/visitor-hash";
 
 const MINUTE_MS = 60_000;
@@ -50,7 +52,9 @@ export async function recordEvent(request: Request, body: unknown): Promise<void
   if (!allowRequest(`ev:${ip}`, now, BURST_MAX).ok) return;
 
   const sql = await getSql();
-  if (!(await allowRequestDb(sql, `ev:${ip}:${event.creationId}`, PAGE_LIMIT, now)).ok) return;
+  // Stored in rate_limits, so the IP is hashed first.
+  const ipKey = hashIp(ip, passcodePepper());
+  if (!(await allowRequestDb(sql, `ev:${ipKey}:${event.creationId}`, PAGE_LIMIT, now)).ok) return;
 
   const rows = await sql<{ library_id: string; kind: string; data: string }>`
     select library_id, kind, data from creations where id = ${event.creationId}

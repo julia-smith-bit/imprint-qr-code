@@ -1,0 +1,176 @@
+# Tasks: usernames and user accounts
+
+The working list for finishing usernames and accounts. `plans/master-plan.md` decides the order; the companion plans hold the detail. Each session below says what it covers. When a session ends, its log says what was built.
+
+**How a task moves:**
+- `[ ]` not started
+- `[~]` built and tested by Claude, **waiting for you to check it**
+- `[x]` **you** saw it working as planned, with the date you said so
+
+A task is never marked `[x]` without your word. If you find a problem, it goes back to `[ ]` with a note.
+
+**Whenever anything changes** (a build, a fix, a deploy, a decision), this file is checked and every affected status is updated in the same piece of work.
+
+---
+
+## IMPORTANT: come back to these
+
+- [ ] **Session 2 (email and admin in production) was skipped for now, on 11 Nov 2026 (your decision). We must come back to it.** Until then, production has no email recovery, no security alerts, no company-name claims and no usable `/admin`. When we do it: **set it up and test it on staging first, then production.**
+
+---
+
+## Baseline: built before this file existed (audited 11 Nov 2026)
+
+These are in the code and covered by unit tests: typecheck clean, 430/430 tests pass on `cloudflare-port` at `4bd932b`. Most have **not** been tried on production yet.
+
+- **Sign-in:** 16-character passcode, peppered HMAC, 7-day `__Host-` session cookie, "Lock on all devices"
+- **Step-up:** replacing the passcode needs the current one; old passcode and other devices die at once
+- **Recovery key:** create or replace in My creations; "Lost your passcode?" with username + key; 72-hour freeze after recovery
+- **Optional email:** encrypted, with a 6-digit code, alerts and a 72-hour recovery that unlocking cancels. **Off in production** (no Resend key yet).
+- **Security events:** Recent activity in My creations
+- **Username format:** `a-z 0-9 - _`, 3–30 characters; `john-doe`, `john_doe` and `johndoe` count as one name (migration 0015)
+- **Protected company names:** 655 companies, 1,188 handles; claim flow with work email, DNS TXT and admin review on `/admin` (migration 0016). **Hidden in production** until email is on.
+- **Hosting:** Cloudflare Workers on identicuz.com + studio.identicuz.com and staging; host routing in `src/server.ts` + `src/lib/hosts.ts`; images on R2 (migration 0018); production secrets set (pepper, session secret, email key)
+
+---
+
+## Decisions needed from you (before the session that uses them)
+
+- [x] **Shortest username: 3 characters** (decided by you, 11 Nov 2026). Keeps today's 3–30 rule; master plan D4's 4-character minimum is dropped.
+- [ ] **Review the reserved common words and surnames** (`tyler`, `williams`, `cooper`, `delta`, `target`, …) in `data/protected-names/review.md`. Any that shouldn't be reserved go in `drop` in `brands.json`. *Any time.*
+- [x] **No brand module** (decided by you, 11 Nov 2026). The rebrand was done in place on 3 Nov; `src/lib/brand.ts` is not built.
+
+---
+
+## Session 0 — 11 Nov 2026: audit and this file
+
+- [~] **Confirm the local copy is the latest:** `cloudflare-port` matches GitHub and contains everything on `main` plus the 3 Cloudflare commits. Only `website-demo-plans` isn't local, and it holds 3 plan files (demos, playable ads), no code.
+- [~] **Report what's built and what's missing** for usernames and accounts (in the chat on 11 Nov 2026).
+- [~] **Create `plans/TASKS.md`** (this file).
+
+---
+
+## Session 1 — 11 Nov 2026: fix what's live now (security hardening, no migration)
+
+Master plan phase 1 leftovers. Built on `cloudflare-port`. **Deployed to staging** (version `696fe168`, 11 Nov 2026) from the **uncommitted** working copy. **Not on production yet:** identicuz.com still has the old behaviour.
+
+Each item says where Claude checked it: **local** (dev server + Docker database) and/or **staging** (studio.staging.identicuz.com, rechecked 11 Nov 2026).
+
+- [~] **Contact pages are never indexed.** `/c/<id>` carries `<meta name="robots" content="noindex, nofollow">`, and the Worker adds `X-Robots-Tag: noindex` to `/c/` and `/api/vcard/` on every host (`src/routes/c/$id.tsx`, `neverIndexed` in `src/lib/hosts.ts`, `src/server.ts`). *Checked: local, staging (page and vCard).*
+- [~] **Missing pages return a real 404.** Missing `/l/` and `/c/` pages throw `notFound()`, and any unknown address in the app gets a friendly "This page is not here" page (`src/components/not-found-page.tsx`). Every 404 also carries `noindex` and `Cache-Control: no-store`. *Checked: local, staging.*
+- [~] **IPs are hashed in stored rate-limit keys.** A keyed hash with label `imprint-ip` under the pepper (`src/lib/ip-hash.ts`, `src/lib/client-key.server.ts`), used by every limit stored in `rate_limits` (sign-up, unlock, recovery, username checks, analytics…). Two limits are kept only in memory and never stored, so they still use the IP: QR downloads and the studio's save burst limit. *Checked: local (the `rate_limits` table holds only hashes). Staging: not checked, because Claude has no access to the staging database. Same code, so expected to match.*
+- [~] **Recovery key at sign-up.** `createAccount` makes the account, passcode and recovery key in one transaction (`insertAccount` in `src/lib/account-security.ts`). The studio shows the passcode, then the recovery key, each with its own copy, download and "I saved it" box. Recent activity shows "New recovery key made". Tour copy updated to match. *Checked: local, staging (`@smoke-nov11`).*
+  - *Different from the plan:* two screens, one after the other, instead of one screen with one checkbox. It reuses the recovery flow's screens, and keeps the two secrets apart.
+- [~] **Lock-screen polish.** The device remembers the username and session end (`identicuz-last-account`, never the passcode). The unlock form then says "Welcome back, @name", fills in the username, adds "Your 7-day session ended." when it ran out, and offers "Not you?". Lock on this device forgets it (`src/lib/last-account.ts`, `src/routes/library.tsx`). *Checked: local, staging (Lock forgets, unlock remembers, expired greeting, "Not you?" clears).*
+- [~] **More reserved usernames:** website pages (`link-in-bio`, `pricing`, `terms`, …), billing words, studio words, and `identicus`, `identikuz`, `gnarkly` (also as prefixes). *Checked: unit tests, staging (`pricing`, `link-in-bio`, `identicus` refused).*
+- [~] **Look-alike check for reserved names:** `0`→o, `5`→s, `rn`→m, `1`→l or i. `adm1n`, `supp0rt`, `rnoderator`, `r00t` are refused; `turnover`, `r00tbeer`, `pr1ya` are fine. *Checked: unit tests, staging (`adm1n`, `supp0rt`, `rnoderator` refused; `turnover-check`, `r00tbeer-fan` available).*
+- [~] **3-character decision recorded** in the master plan (D4, phase 3, threats table, section 11). *Checked: in the file.*
+- [~] **Deploy session 1 to staging:** version `696fe168`, 11 Nov 2026, live at 100%. Nothing in the code changed after it was built. *Checked: `wrangler deployments list`.*
+- [ ] **Commit session 1, then deploy to production,** once you've checked staging.
+- [ ] **Remove the staging test account `@smoke-nov11`** and its test contact page, if you want (left there for now).
+
+**How to check it yourself** on https://studio.staging.identicuz.com (or locally: `npm run dev -- --port 8090`, with the `identicuz-pg` Docker database):
+1. Build a contact page, press Save, pick a username. You should get the passcode screen, then the recovery key screen.
+2. In My creations → Security, the recovery key shows as made, and Recent activity lists "New recovery key made".
+3. Press Lock, then reopen My creations: "Enter your passcode", no name (Lock forgets). Unlock, and from then on, when the session has ended, the form says "Welcome back, @name".
+4. Open your contact page at `staging.identicuz.com/c/<id>`: the page source has `noindex, nofollow`. Open `staging.identicuz.com/c/aaaaaaaaaaaaaaaa`: "This page is not here", and the browser's Network tab shows 404.
+5. Try usernames `pricing`, `adm1n`, `link-in-bio`: "That username is reserved. Try another."
+
+**Session log:**
+- *Build:* typecheck clean; 444 tests pass (14 new: account creation on PGlite, IP hash, remembered account, host rules, reserved and look-alike names); lint has no new warnings; production build and public-bundle check pass.
+- *Local (Edge via Playwright):* sign-up shows both secrets and stores the recovery key; `rate_limits` keys hold hashes, no IPs; saved `/c/` page and its vCard carry `noindex`; missing pages 404 with `noindex` and `no-store`; Lock forgets the name, unlock remembers it, an expired session shows the greeting and "Not you?" clears it.
+- *Staging (Edge via Playwright and curl):* everything above except the `rate_limits` table, plus the username picker's reserved and look-alike answers.
+- *Not checked anywhere:* the tour's new wording (the tour was skipped in the browser runs), and a phone-sized screen.
+
+## Session 2: switch on email and admin (skipped for now, see IMPORTANT)
+
+**Order when we come back:** staging first (Resend on the staging sender, secrets with `--env staging`, test everything below on staging), then production.
+
+Nothing here is code. Without it, email recovery, alerts, the company-name claim and `/admin` don't work in production.
+
+- [ ] **Verify identicuz.com in Resend:** SPF, DKIM, DMARC at `p=none` (raise to `quarantine` after two clean weeks).
+- [ ] **Set staging, then production secrets:** `RESEND_API_KEY`, `IMPRINT_MAIL_FROM="identicuz <security@identicuz.com>"`. The email key is already set.
+- [ ] **Set `IMPRINT_ADMIN_IDS`** to your own account's library id, on staging, then production.
+- [ ] **Keep copies of the production pepper, session secret and email key** in your password manager plus an offline copy. They can never change now (ground rule 3).
+- [ ] **Try on staging, then on production:** add an email, get the code, get an alert after replacing the passcode, run an email recovery and cancel it by unlocking, open `/admin`.
+
+## Session 3: username registry and account states (migration 0019)
+
+Master plan phase 3, database half. One migration, tested on PGlite with 0002–0018 applied.
+
+- [ ] **Migration `0019_usernames_and_states.sql`:**
+  - `libraries`: `erase_after`, `suspended_at`, `suspended_reason`, `last_active_at`, `home_creation_id`, `home_indexable`
+  - `creations`: `unique (id, library_id)` + composite foreign key for the Home page
+  - `usernames` registry keyed by `username_key` (`owned`, `held`, `reserved`, `available`), backfilled from `libraries`, with reserved rows for brand look-alikes and former names. **This replaces usernames.md's `username_holds` table** (master plan wins).
+  - extend the existing `username_events` (0015) with `assigned`, `claimed`, `released`, `transferred`, `reclaimed`; don't create it again
+  - `codes` (8 characters, never deleted, one Home code per account)
+  - `reports`, `admin_actions` (UPDATE/DELETE refused by trigger)
+  - all future `security_events` kinds in one constraint change
+  - `page_events.entry`, clear `rate_limits`
+  - `library_access` view, version 1 (`deleting`, `suspended`, `active`)
+- [ ] **Claim rule as a whitelist:** `createAccount` and `claimUsername` claim the registry row, set `libraries.username` and write `assigned`, in one transaction. `checkUsername` says held/reserved names are "taken", without saying why.
+- [ ] **`getSession` returns `state`; `requireActiveSession()`** wraps every write (save, delete, Home page, claim, passcode, recovery key, email).
+- [ ] **`last_active_at`** updated on save, and on unlock at most hourly.
+- [ ] **Every public read goes through `library_access`:** `getPublicCreation`, vCard, analytics events, `/i/<id>` (refuses only `deleting` and `suspended`).
+- [ ] **State tests:** every combination of `erase_after` and `suspended_at` against every public reader.
+
+## Session 4: Home pages at `/@name` and permanent QR codes
+
+Master plan phase 3, page half, with the `/@name` change (landing.md D4).
+
+- [ ] **`/@name` route** (`src/routes/@{$username}.tsx`): format checked before any query; look up by `username_key`; 301 to the stored spelling (`/@John_Doe` → `/@john-doe`), keeping only `s` and `utm_*`; `no-store`; `index` only when live and `home_indexable`; canonical link; `ProfilePage` data; real 404 with a friendly page.
+- [ ] **`/h/<code>` route:** same lookup by code; canonical to `/@name` when indexable, else `noindex`; a deleted account's code says "This page no longer exists" forever.
+- [ ] **Shared Link Hub component:** move `LinksPage`/`LinkList` into `src/components/link-hub-page.tsx`.
+- [ ] **`setHomePage`:** owner's own Link Hub only; contact pages refused. `getLibrary` returns `homeId` and `homeCode`.
+- [ ] **QR codes:** the Home page's QR encodes `/h/<code>?s=q`; page-status says "This code always opens your Home page" or "…this page".
+- [ ] **Studio UI:** "Make this my Home page", Home pill in My creations, warning when deleting the Home page, "Hide from search engines" toggle.
+- [ ] **`/l/<id>`** canonical to `/@name` when it's the Home page, else `noindex`.
+- [ ] **Verified company badge on `/@name`** (protected-names.md §5).
+- [ ] **New-owner banner** for 30 days after a change of owner.
+- [ ] **Analytics:** visits record `entry` (`page`, `username`, `code`) on the right page.
+
+## Session 5: reports, takedown and the admin foundation
+
+Master plan phase 3, admin half. Extends the existing `/admin` and `src/lib/admin.server.ts`.
+
+- [ ] **Report link** on every public page: small form, rate-limited by hashed IP, always the same reply, no reporter identity stored.
+- [ ] **Admin:** search by username, library id or code; account summary (state, pages, last 20 security events, open reports; never secrets).
+- [ ] **Admin actions:** suspend/unsuspend with a reason (pages offline, studio read-only, login still works), lock all devices, resolve a report, reclaim a username (row becomes `reserved`, owner keeps the account). Each needs the passcode again and writes `admin_actions` **and** the user's `security_events`.
+- [ ] **Image cache purge** on suspension: `Cache-Tag: lib-<id>` on `/i/<id>`, purge through Cloudflare's API with `IMPRINT_CF_PURGE_TOKEN` (check at build time whether tag purge reaches Cache API entries; else purge by URL).
+- [ ] **Tests:** non-admins get 404 on `/admin` and every admin server function; `admin_actions` refuses UPDATE/DELETE in SQL.
+
+## Session 6: account deletion and the hourly job
+
+Master plan phase 4.
+
+- [ ] **`requestAccountDeletion`:** passcode step-up + typed username (or `DELETE`); refused during a recovery freeze; sets `erase_after = now() + 7 days`, signs out every device, logs `deletion_requested`, purges images.
+- [ ] **`cancelAccountDeletion`:** unlocking during the 7 days offers to cancel; logs `deletion_cancelled`; suggests a new passcode.
+- [ ] **Delete account UI** in My creations, plus the "pending deletion, cancel" state.
+- [ ] **Hourly Cron Trigger** (`scheduled()` in `src/server.ts`, `src/lib/jobs/*.ts`, 20-second budget, small batches).
+- [ ] **Erase step:** username `held` for 90 days (or straight back to `available` if it was never live), `released` event, rate-limit rows removed, `libraries` row deleted, R2 objects deleted, image cache purged. Company handles go back to the protected list.
+- [ ] **Housekeeping step:** old `rate_limits`, `page_events` over 13 months, expired challenges and email recoveries, R2 orphan sweep. Remove the random 2% cleanups.
+- [ ] **Uptime heartbeat** pinged by each run.
+- [ ] **Tests:** with the clock moved forward, everything about the account is gone, the code survives with no owner, the name is held, and a second run changes nothing.
+
+---
+
+## Later (not part of this push)
+
+- **Billing and the paywall** (master phases 5–6): Stripe, `library_access` version 2, `unpaid`/`lapsed`/`grace` states, the $10,000 company-name invoice.
+- **Passkeys** (master phase 7): unblocked now that the domain is final (`rpID = identicuz.com`). Could move earlier if you want it before billing.
+- **Fill in domains for ~350 protected companies** (`review.md`).
+- **Username monetization** (master phase 8): deferred.
+
+## Plan housekeeping
+
+- [ ] **Bring the plans in line with the 5 Nov decisions** (D4 done in session 1): master-plan §5 and phase 3 still say `/cozimo` instead of `/@cozimo`; reserved_usernames.md §5 still says billing 0017 / admin 0018 (now 0020 and admin is inside 0019); usernames.md still describes `username_holds`.
+
+---
+
+## Next up
+
+**Now: session 3**, the username registry and account states (migration 0019), started 11 Nov 2026.
+
+**Waiting for you:** your check of session 1 on staging, then commit and production.
+
+**Must come back to:** session 2 (see IMPORTANT at the top).

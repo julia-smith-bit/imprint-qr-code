@@ -63,6 +63,48 @@ describe("usernames", () => {
     assert.equal(usernameProblem("julia_admin"), null);
   });
 
+  it("reserve the website's pages and the words billing will need", () => {
+    for (const name of [
+      "pricing",
+      "terms",
+      "privacy",
+      "refunds",
+      "blog",
+      "faq",
+      "marketplace",
+      "mcp",
+      "link-in-bio",
+      "qr_code_generator",
+      "playable-ads",
+      "identicus",
+      "identikuz-team",
+      "gnarkly",
+    ]) {
+      assert.match(usernameProblem(name) ?? "", /reserved/, name);
+    }
+  });
+
+  it("catch reserved names spelled with look-alike characters", () => {
+    for (const name of [
+      "adm1n",
+      "supp0rt",
+      "rnoderator",
+      "l0gin",
+      "r00t",
+      "offic1al",
+      "identicu5",
+      "impr1nt-team",
+    ]) {
+      assert.match(usernameProblem(name) ?? "", /reserved/, name);
+    }
+  });
+
+  it("leave ordinary names that only contain those characters alone", () => {
+    for (const name of ["turnover", "barnes", "julia5", "team5", "r00tbeer", "fern", "pr1ya"]) {
+      assert.equal(usernameProblem(name), null, name);
+    }
+  });
+
   it("only treat valid strings as usernames", () => {
     assert.equal(isUsername(undefined), false);
     assert.equal(isUsername("Julia"), false); // not normalized

@@ -93,6 +93,14 @@ export function routeHost(request: {
 }
 
 /**
+ * Paths search engines must never index, on any host: contact pages and their
+ * vCards hold phone numbers and emails (plans/master-plan.md ground rule 12).
+ */
+export function neverIndexed(path: string): boolean {
+  return path.startsWith("/c/") || path.startsWith("/api/vcard/");
+}
+
+/**
  * The address QR codes and shared links should carry, from where the studio is
  * open: `studio.identicuz.com` shares `identicuz.com`. Anywhere else (localhost,
  * *.workers.dev) is a single host and shares itself.

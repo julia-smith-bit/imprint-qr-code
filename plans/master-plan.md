@@ -120,7 +120,7 @@ These are the invariants. A change that breaks one of them is a bug, even if its
 | D1 | Final domain | **identicuz.com** (name chosen 31 Oct 2026). Before buying, run a trademark search for "identicuz" and close spellings ("identicus", "identikuz") in Canada, the US and the EU, classes 9 and 42. | **Name decided; trademark check yours, before phase 0's purchase** | Everything from phase 2 on |
 | D2 | Sign-up order | **Account first, pay to publish** (section 5). Changed from payments.md, which took payment before creating the account. | Recommended | Phases 5–6 |
 | D3 | Username monetization | **Deferred.** Build the rails only (section 11). | **Decided by you** | Phase 3 |
-| D4 | Hold back short names for later sale | **Yes.** New names must be 4+ characters; names of 3 characters are "coming later". Existing 3-character names keep working. A short list of common words and brands goes in as `reserved` rows. | Recommended | Phase 3 |
+| D4 | Hold back short names for later sale | **No (decided by you, 11 Nov 2026).** New names stay **3–30** characters, as built on 3 Nov. Short names are not held back by length. Common words, brands and company names are reserved instead (`src/lib/username.ts`, `plans/protected-names.md`). | **Decided by you** | Phase 3 |
 | D5 | When a deleted account's 90-day name hold ends | **The name stays held** until monetization is decided. Freeing held names later is a one-line data change. Taking back names given away free is impossible. | Recommended | Phase 4 |
 | D6 | Accounts that exist on paywall launch day | **`legacy`: their pages stay live with no charge.** Payments.md says they're yours or test accounts; phase 1 counts them to confirm. | Recommended | Phase 6 |
 | D7 | Accounts that never pay | Erased after **30 days without use** (no unlock or save), after a 7-day deletion notice. Their username is released straight away, since it was never public. | Recommended | Phase 6 |
@@ -154,7 +154,7 @@ The studio already creates the account (username + passcode) at the first save (
 - The passcode and recovery key are already saved before any card is entered.
 
 What account-first costs:
-- **Free accounts can hold usernames.** D4 and D7 limit this, and `createAccount` is already rate-limited.
+- **Free accounts can hold usernames.** Reserved words, protected names and D7 limit this, and `createAccount` is already rate-limited.
 - **Stripe card testers** need an account first, which is extra friction for them, not a gap.
 
 ---
@@ -415,7 +415,7 @@ This is usernames.md phase 1 with the fixes below. Read that plan's section 8 fo
   - `status in ('owned','held','reserved','available')`
   - `owner_since`, `had_previous_owner`, `available_at`, `reason`, `updated_at`
 - **Backfill:** one `owned` row per existing username.
-- **Brand and look-alike rows,** reserved: `identicuz`, `identicus`, `identikuz`, `identicuzz`, `identicuzofficial`, plus the former names `imprint`, `lyynki`, `gnarkly`, plus the D4 word list.
+- **Brand and look-alike rows,** reserved: `identicuz`, `identicus`, `identikuz`, `identicuzz`, `identicuzofficial`, plus the former names `imprint`, `lyynki`, `gnarkly`.
 - **Claim rule, written as a whitelist:**
   - A name can be taken only when it's `available`, or `held` with a past `available_at` **and** D5 allows it (it doesn't, for now).
   - Any status added later is unclaimable by default. That's what makes phase 8 safe to add.
@@ -469,7 +469,7 @@ This is usernames.md phase 1 with the fixes below. Read that plan's section 8 fo
 - Add the reserved names from usernames.md section 8, plus `pricing`, `terms`, `privacy`, `refunds`, `legal`, `blog`, `faq`, `plans`, `trial`, `subscribe`, `cancel`, `invoice`, `invoices`, `portal`, `report`, `abuse`, `mcp`, `oauth`, `staging`, `assistant`, `identicuz`, `identicus`, `identikuz`, `lyynki`, `gnarkly`.
 - Add `identicuz`, `identicus` and `identikuz` to the reserved prefixes.
 - **The look-alike skeleton check:** `0→o`, `1→l`, `5→s`, `rn→m`, underscores removed. It compares against reserved names, prefixes and `reserved` rows.
-- **D4:** new names need 4+ characters. The message is "Names under 4 characters are coming later."
+- **D4 (changed 11 Nov 2026):** no 4-character minimum. New names stay 3–30 characters.
 - Keep the shape in sync with migration 0005.
 
 **Account functions:**
@@ -811,7 +811,7 @@ After any recovery:
 | Domain lapse or hijack | Long registration, auto-renew, registrar lock, hardware-key 2FA, CAA | 0 |
 | Phishing pages on our domain (Safe Browsing flags the whole domain) | Pay to publish, Report link, suspend with image purge, Search Console security alerts | 3 / 6 |
 | Look-alike or impersonating names | ASCII only, skeleton check, reserved rows, new-owner banner, reclaim | 3 |
-| Username squatting | `createAccount` limits, the 4-character minimum, unpaid-account expiry | 3 / 6 |
+| Username squatting | `createAccount` limits, reserved and protected names, unpaid-account expiry | 3 / 6 |
 | Old owner's audience hijacked after a name changes hands | QR codes encode `/h/<code>`, never the name; 90-day holds; new-owner banner | 3 |
 | Old owner's page cached after deletion | `no-store` on username and code pages; image cache tags purged | 3–4 |
 
@@ -859,7 +859,7 @@ Ranking for category searches comes from content and mentions, not from the doma
 
 **What phases 3–4 build, so that phase 8 only adds:**
 - **One registry row per name,** with row locking on claim. A future "pending purchase" status is a new value and a migration that changes the constraint. Because the claim rule is a whitelist, new statuses are safe by default.
-- **`reserved` rows with a reason** (`premium`, `trademark`). D4's short names and word list are held back for sale.
+- **`reserved` rows with a reason** (`premium`, `trademark`). Reserved words can be held back for sale.
 - **D5:** released names stay held, which keeps them available to sell.
 - **`username_events`** is append-only history, with `ref` for payment ids. It's needed for disputes and chargebacks.
 - **`codes`:** printed QR codes never depend on the username, so a sale can never redirect anyone's printed codes.

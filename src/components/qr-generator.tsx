@@ -83,8 +83,9 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { errorMessage as failureText, notify } from "@/lib/toast";
 import { LinkFields } from "@/components/studio/link-fields";
 import { ContactFields } from "@/components/studio/contact-fields";
-import { PageStatus, PasscodeCallout } from "@/components/studio/page-status";
+import { NewAccountSecrets, PageStatus } from "@/components/studio/page-status";
 import { ClaimUsername, type AccountCreated } from "@/components/studio/claim-username";
+import { rememberLastAccount } from "@/lib/last-account";
 import { LinkPanel } from "@/components/studio/page-preview";
 import { ColorField } from "@/components/studio/color-field";
 import { StyleFields } from "@/components/studio/style-fields";
@@ -203,9 +204,12 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
   const [contactId, setContactId] = useState<string | null>(null);
   const [linksGen, setLinksGen] = useState(0);
   const [contactGen, setContactGen] = useState(0);
-  const [passcode, setPasscode] = useState<{ passcode: string; username: string } | null>(
-    null,
-  );
+  /** A new account's secrets, shown once until the creator has saved both. */
+  const [passcode, setPasscode] = useState<{
+    passcode: string;
+    recoveryKey: string;
+    username: string;
+  } | null>(null);
   const [origin, setOrigin] = useState<string | null>(null);
   const [account, setAccount] = useState<Account>(undefined);
   /** The server answered that no library is unlocked here (not just "couldn't check"). */
@@ -228,8 +232,15 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
   const onAccount = useCallback((result: AccountCreated) => {
     setAccount({ username: result.username });
     setSignedOut(false);
-    if (result.passcode) {
-      setPasscode({ passcode: result.passcode, username: result.username });
+    if (result.expiresAt) {
+      rememberLastAccount({ username: result.username, expiresAt: result.expiresAt });
+    }
+    if (result.passcode && result.recoveryKey) {
+      setPasscode({
+        passcode: result.passcode,
+        recoveryKey: result.recoveryKey,
+        username: result.username,
+      });
     }
     writeFlag(HAD_LIBRARY_KEY);
     saveAfterAccount.current = true;
@@ -800,8 +811,9 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
 
           {passcode && pageKind ? (
             <div data-tour="passcode">
-              <PasscodeCallout
+              <NewAccountSecrets
                 passcode={passcode.passcode}
+                recoveryKey={passcode.recoveryKey}
                 username={passcode.username}
                 onDone={() => setPasscode(null)}
               />

@@ -83,9 +83,9 @@ export const LIVE_CHAPTER: TourChapter = {
   steps: [
     {
       target: '[data-tour="passcode"]',
-      title: "Save your passcode now",
+      title: "Save your passcode and recovery key",
       content:
-        "It's the only key to your pages: there's no email or reset link. Save it to your password manager or download it, then tick the box. Identicuz can't show it again.",
+        "The passcode unlocks your pages. The recovery key sets a new passcode if you lose it. Save each one somewhere different, then tick the box. Identicuz can't show them again.",
     },
     {
       target: '[data-tour="preview"]',
@@ -96,11 +96,11 @@ export const LIVE_CHAPTER: TourChapter = {
     },
     {
       target: '[data-tour="library"]',
-      title: "Make a recovery key",
+      title: "Your pages and your account",
       content: (
         <>
-          If you lose your passcode, a recovery key gets you back in. Make one in{" "}
-          <Term>My creations</Term>, under Security, and keep it apart from your passcode.
+          <Term>My creations</Term> lists every page you save, with its analytics. Under Security
+          you can replace your passcode or recovery key.
         </>
       ),
     },
@@ -133,7 +133,7 @@ export const LIBRARY_CHAPTER: TourChapter = {
       target: '[data-tour="recovery"]',
       title: "Don't get locked out",
       content:
-        "A lost passcode can't be reset. A recovery key, with your username, sets a new one. Make it here and keep it apart from your passcode.",
+        "If you lose your passcode, your recovery key and username set a new one. Lost the key? Make a new one here, and keep it apart from your passcode.",
     },
     {
       target: '[data-tour="lock"]',
