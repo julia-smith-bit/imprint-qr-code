@@ -52,7 +52,7 @@ These are in the code and covered by unit tests: typecheck clean, 430/430 tests 
 
 ## Session 1 — 11 Nov 2026: fix what's live now (security hardening, no migration)
 
-Master plan phase 1 leftovers. Built on `cloudflare-port`, **committed locally as `0ca91c5`** (not pushed), and **deployed to staging** (version `696fe168`, 11 Nov 2026; same code as the commit). **Not on production yet:** identicuz.com still has the old behaviour.
+Master plan phase 1 leftovers. Built on `cloudflare-port`, **committed as `0ca91c5` and pushed to GitHub** (11 Nov 2026), and **deployed to staging** (version `696fe168`, 11 Nov 2026; same code as the commit). **Not on production yet:** identicuz.com still has the old behaviour.
 
 Each item says where Claude checked it: **local** (dev server + Docker database) and/or **staging** (studio.staging.identicuz.com, rechecked 11 Nov 2026).
 
@@ -66,7 +66,7 @@ Each item says where Claude checked it: **local** (dev server + Docker database)
 - [~] **Look-alike check for reserved names:** `0`→o, `5`→s, `rn`→m, `1`→l or i. `adm1n`, `supp0rt`, `rnoderator`, `r00t` are refused; `turnover`, `r00tbeer`, `pr1ya` are fine. *Checked: unit tests, staging (`adm1n`, `supp0rt`, `rnoderator` refused; `turnover-check`, `r00tbeer-fan` available).*
 - [~] **3-character decision recorded** in the master plan (D4, phase 3, threats table, section 11). *Checked: in the file.*
 - [~] **Deploy session 1 to staging:** version `696fe168`, 11 Nov 2026, live at 100%. Nothing in the code changed after it was built. *Checked: `wrangler deployments list`.*
-- [~] **Commit session 1:** `0ca91c5` on `cloudflare-port`, local only (not pushed), 11 Nov 2026.
+- [~] **Commit session 1:** `0ca91c5` on `cloudflare-port`, pushed to GitHub, 11 Nov 2026.
 - [ ] **Deploy session 1 to production,** once you've checked staging.
 - [ ] **Remove the staging test account `@smoke-nov11`** and its test contact page, if you want (left there for now).
 
@@ -97,7 +97,7 @@ Nothing here is code. Without it, email recovery, alerts, the company-name claim
 
 ## Session 3 — 11 Nov 2026: username registry and account states (migration 0019)
 
-Master plan phase 3, database half. Built on `cloudflare-port` on top of session 1's commit `0ca91c5`. **Not committed, not on staging, not on production.** Checked locally only (unit tests, PGlite, and the dev server on the Docker database with 0019 applied).
+Master plan phase 3, database half. Built on `cloudflare-port` on top of session 1's commit `0ca91c5`. **Committed as `dfb8a33` and pushed to GitHub** (11 Nov 2026). **Not on staging or production yet.** Checked locally only (unit tests, PGlite, and the dev server on the Docker database with 0019 applied).
 
 - [~] **Migration `db/migrations/0019_usernames_and_states.sql`** (additive only):
   - `libraries`: `erase_after`, `suspended_at`, `suspended_reason`, `last_active_at`, `home_creation_id`, `home_indexable`
@@ -120,8 +120,12 @@ Master plan phase 3, database half. Built on `cloudflare-port` on top of session
 - [~] **Every public read goes through `library_access`** (`src/lib/public-creation.ts`): Link Hub and contact pages, vCard, analytics events, `/i/<id>` (refuses only deleting and suspended). *Checked: PGlite for each reader; local, a suspended or deleting account's page and vCard answer 404, and come back when cleared.*
   - *Known gap until session 5:* an image already in Cloudflare's edge cache keeps being served for up to a day after a suspension, because a cache hit never reaches the database. Session 5's cache purge closes it.
 - [~] **State tests:** every combination of `erase_after` and `suspended_at` against every public reader, plus the Home trigger, codes, the admin log and the new kinds (`src/lib/usernames-and-states.test.ts`, 22 tests).
-- [ ] **Commit session 3.**
-- [ ] **Run 0019 on staging, deploy, and check there.** Needs the staging database's direct Neon address (`DATABASE_URL`) to run `npm run db:migrate` from this computer, or the GitHub deploy workflow. Migration first, then the code.
+- [~] **Commit session 3:** `dfb8a33` on `cloudflare-port`, pushed to GitHub, 11 Nov 2026.
+- [ ] **Run 0019 on staging, deploy, and check there**, through the GitHub Deploy workflow (it migrates first, then deploys). In progress, 11 Nov 2026:
+  - [x] Netlify auto-publishing locked for the old `imprint-qr` site, so merging into `main` can't replace it (done by you, 11 Nov 2026).
+  - [ ] Pull request `cloudflare-port` → `main`: you open and merge it (the GitHub connector here has no access to the private repo).
+  - [ ] CI passes on `main`, then the Deploy workflow migrates the staging Neon database and deploys staging.
+  - [ ] Claude checks staging: the new version is live, sign-up and the username picker work.
 - [ ] **Production:** after staging is checked, same order.
 
 **How to check it yourself** (once it's on staging; locally now with `npm run dev -- --port 8090`):
@@ -188,10 +192,10 @@ Master plan phase 4.
 
 ## Next up
 
-**Now:** session 3 is built and checked locally. Next for it: commit, then run migration 0019 on staging and deploy there (needs the staging database address, or the GitHub workflow), then you check it.
+**Now:** you open and merge the pull request `cloudflare-port` → `main`. GitHub then runs CI, migrates the staging database (0019) and deploys staging; Claude checks it.
 
-**Waiting for you:** your check of session 1 on staging, then production.
+**Waiting for you:** your check of sessions 1 and 3 on staging, then production (by hand, from the Actions tab).
 
-**After that: session 4**, Home pages at `/@name` and permanent QR codes (`/h/<code>`), built on session 3's tables.
+**After that: session 4**, Home pages at `/@name` and permanent QR codes (`/h/<code>`).
 
 **Must come back to:** session 2 (see IMPORTANT at the top).
