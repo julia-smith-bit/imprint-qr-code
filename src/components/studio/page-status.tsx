@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { Check, Copy, Download, House, KeyRound, LifeBuoy, ShieldCheck } from "lucide-react";
+import { Check, Copy, Download, KeyRound, LifeBuoy, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SESSION_DAYS } from "@/lib/library";
 import { saveBlob } from "@/lib/qr-client";
@@ -345,7 +345,6 @@ export function PageStatus({
   pageUrl,
   localOnly,
   codeTarget = null,
-  onMakeHome,
   idleHint,
 }: {
   status: SaveStatus;
@@ -363,8 +362,6 @@ export function PageStatus({
   localOnly: boolean;
   /** What the downloaded code opens: the account's Home page, or this page. */
   codeTarget?: "home" | "page" | null;
-  /** Shown for a saved Link Hub that isn't the Home page. */
-  onMakeHome?: () => void;
   idleHint: string;
 }) {
   return (
@@ -399,20 +396,10 @@ export function PageStatus({
         <p className="text-sm text-destructive">Not saved: {saveError}</p>
       ) : null}
       {codeTarget ? (
-        <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {codeTarget === "home"
             ? "This code always opens your Home page."
             : "This code always opens this page."}
-          {onMakeHome ? (
-            <button
-              type="button"
-              onClick={onMakeHome}
-              className="inline-flex min-h-6 items-center gap-1 text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground"
-            >
-              <House className="size-3" aria-hidden />
-              Make this my Home page
-            </button>
-          ) : null}
         </p>
       ) : null}
       {localOnly && pageUrl ? (

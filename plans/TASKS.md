@@ -152,6 +152,13 @@ Master plan phase 3, page half, with the `/@name` change (landing.md D4). **Comm
 - [~] **`setHomePage` / `setHomeIndexable`** (`src/lib/creations.functions.ts`, `src/lib/home-pages.ts`): the owner's own Link Hubs only; contact pages refused ("Contact pages stay private"); refused for read-only accounts; rate-limited. The Home code is made the first time a Home page is set, and never changes. `getLibrary` returns `home` (id, code, search setting). *Checked: PGlite, local.*
 - [~] **QR codes:** the Home page's code encodes `<site>/h/<code>?s=q`, and it's shared as `/@name`. The page status says "This code always opens your Home page." or "This code always opens this page." *Checked: local, the studio's downloaded SVG matches `http://localhost:8090/h/gzr8byjm?s=q` module for module.*
 - [~] **Studio UI:** "Make this my Home page" under the page status of a saved Link Hub; in My creations a "Your Home page" card (its `/@name` address and "Hide from search engines"), a **Home** label on the page, "Make Home page" on other Link Hubs, and a Home-specific warning before deleting it. *Checked: local, desktop and phone width.*
+  - **Redone 16 Nov 2026 at your request ("not exactly obvious how to make it a Home page"),** in `src/components/home-page-panels.tsx`. Not committed, not on staging yet. *Checked: local, desktop and phone width; the design detector found nothing.*
+    - **Studio, no Home page yet:** a callout under the saved Link Hub, "Make this your Home page", explaining why (one address for your bio, business cards and email signature; its QR code never changes, and printed codes follow if you switch), the address itself set large (`identicuz.com/@name · Not set up yet`), a primary "Make this my Home page" button and "Not now". It waits until a new account's passcode and recovery key are put away. "Not now" shrinks it to one line ("No Home page yet: /@name shows nothing") with the button still there, on that device.
+    - **Studio, another page is the Home page:** one line with "Make this my Home page instead".
+    - **Studio, this page is the Home page:** "This is your Home page at identicuz.com/@name" with Copy link.
+    - **My creations, no Home page yet:** "Give @name a public Home page" with the same reason and address; one button ("Make “Title” my Home page") with one Link Hub, or a choice of Link Hubs and "Make it my Home page" with several; a note that contact pages stay private.
+    - **My creations, Home page set:** "Your Home page" with the live address, Copy link, Open and "Hide from search engines"; every other Link Hub gets a "Set as Home" button in its row (the small text link is gone).
+    - **Fixed on the way:** the studio didn't learn about Home settings after a brand-new account was made, so it couldn't offer a Home page until the next visit.
 - [~] **`/l/<id>`:** canonical to `/@name` when it's an indexable Home page, otherwise `noindex`. **This changes production once deployed:** Link Hubs that aren't a Home page stop being indexed by search engines (master plan D11). *Checked: local.*
 - [~] **Verified company badge on `/@name`** (protected-names.md §5). *Checked: local.*
 - [~] **New-owner banner:** "@name has a new owner since 14 Nov 2026" for 30 days after a name changed hands. Nothing can change hands yet, so it was checked by editing the database. *Checked: unit tests, local.*
@@ -220,9 +227,9 @@ Master plan phase 4.
 
 ## Next up
 
-**Now (you):** check sessions 1, 3 and 4 on https://studio.staging.identicuz.com (the "How to check it yourself" steps in each session).
+**Now (you):** look at the new Home page prompts (studio and My creations); say if they're clear enough. Then I commit them, push, and deploy to staging.
 
-**Also waiting for you:** the GitHub Actions run and environment secrets; resetting the Neon password. Then: merge `cloudflare-port` into `main` again (session 4 is only on the branch) and deploy production by hand (migration 0019 first, then the code).
+**Also waiting for you:** your check of sessions 1, 3 and 4 on staging; the GitHub Actions run and environment secrets; resetting the Neon password. Then: merge `cloudflare-port` into `main` and deploy production by hand (migration 0019 first, then the code).
 
 **After that: session 5**, reports, takedown and the admin foundation.
 

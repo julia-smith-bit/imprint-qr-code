@@ -23,6 +23,7 @@ import { StatsDrawer } from "@/components/stats/stats-drawer";
 import { RecoverAccount } from "@/components/security/recover-account";
 import { SecurityPanel } from "@/components/security/security-panel";
 import { CompanyNamePanel } from "@/components/company-name/company-name-panel";
+import { HomeLiveCard, HomeSetupPanel } from "@/components/home-page-panels";
 import { ClaimUsername } from "@/components/studio/claim-username";
 import { LIBRARY_CHAPTER } from "@/components/tours/chapters";
 import { useTourChapter } from "@/components/tours/use-tour-chapter";
@@ -45,7 +46,6 @@ import {
   type HomeSettingsResult,
   type LibraryItem,
 } from "@/lib/creations.functions";
-import { publicOriginFrom } from "@/lib/hosts";
 import {
   forgetLastAccount,
   readLastAccount,
@@ -366,6 +366,12 @@ function UnlockedLibrary({
   const [home, setHome] = useState<HomeSettingsResult>(loadedHome);
   useEffect(() => setHome(loadedHome), [loadedHome]);
   const homeItem = creations.find((item) => item.id === home.homeId) ?? null;
+  const linkHubs = creations.filter((item) => item.kind === "links");
+
+  /** "Set as Home" on a row: another Link Hub, once a Home page exists (before, the panel offers it). */
+  function canSetHome(item: LibraryItem): boolean {
+    return Boolean(username) && item.kind === "links" && Boolean(homeItem) && item.id !== home.homeId;
+  }
 
   async function makeHome(item: LibraryItem) {
     setBusyId(item.id);
@@ -487,12 +493,22 @@ function UnlockedLibrary({
         <LibrarySummary totals={weekStats?.totals ?? null} pageCount={creations.length} />
       ) : null}
 
-      {username && creations.some((item) => item.kind === "links") ? (
-        <HomeCard
+      {username && homeItem ? (
+        <HomeLiveCard
           username={username}
-          home={home}
-          homeTitle={homeItem ? homeItem.title : null}
+          homeTitle={homeItem.title}
+          indexable={home.indexable}
           onIndexableChange={(indexable) => void changeIndexable(indexable)}
+        />
+      ) : username && linkHubs.length > 0 ? (
+        <HomeSetupPanel
+          username={username}
+          linkHubs={linkHubs.map((item) => ({ id: item.id, title: item.title }))}
+          busy={busyId !== null}
+          onMake={(id) => {
+            const item = linkHubs.find((hub) => hub.id === id);
+            if (item) void makeHome(item);
+          }}
         />
       ) : null}
 
@@ -574,19 +590,6 @@ function UnlockedLibrary({
                         formatDistanceToNow(new Date(item.updatedAt), { addSuffix: true })
                       }
                     />
-                    {item.kind === "links" && item.id !== home.homeId && username ? (
-                      <>
-                        {" · "}
-                        <button
-                          type="button"
-                          disabled={busyId === item.id}
-                          onClick={() => void makeHome(item)}
-                          className="text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground disabled:opacity-50"
-                        >
-                          Make Home page
-                        </button>
-                      </>
-                    ) : null}
                   </span>
                 </span>
                 <WeekViews
@@ -600,7 +603,7 @@ function UnlockedLibrary({
                 loading={weekStats === null}
                 className="sm:hidden"
               />
-              <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center">
+              <div className="grid grid-cols-6 gap-2 sm:flex sm:flex-wrap sm:items-center">
                 <Button
                   type="button"
                   variant="outline"
@@ -608,18 +611,31 @@ function UnlockedLibrary({
                   onClick={() => openStats(item.id)}
                   aria-pressed={statsId === item.id}
                   data-tour={index === 0 ? "analytics" : undefined}
-                  className="col-span-3 sm:col-span-1"
+                  className={canSetHome(item) ? "col-span-3" : "col-span-6"}
                 >
                   <ChartColumn />
                   Analytics
                 </Button>
-                <Button asChild variant="outline" size="sm">
+                {canSetHome(item) ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busyId === item.id}
+                    onClick={() => void makeHome(item)}
+                    className="col-span-3"
+                  >
+                    <House />
+                    Set as Home
+                  </Button>
+                ) : null}
+                <Button asChild variant="outline" size="sm" className="col-span-2">
                   <Link to="/" search={{ edit: item.id }}>
                     <Pencil />
                     Edit
                   </Link>
                 </Button>
-                <Button asChild variant="outline" size="sm">
+                <Button asChild variant="outline" size="sm" className="col-span-2">
                   <a href={item.path} target="_blank" rel="noopener noreferrer">
                     <ExternalLink />
                     Open
@@ -631,7 +647,7 @@ function UnlockedLibrary({
                   size="sm"
                   disabled={busyId === item.id}
                   onClick={() => setPendingDelete(item)}
-                  className="text-destructive hover:text-destructive sm:ml-auto"
+                  className="col-span-2 text-destructive hover:text-destructive sm:ml-auto"
                 >
                   <Trash2 />
                   Delete
@@ -663,77 +679,6 @@ function UnlockedLibrary({
         onClose={closeStats}
       />
     </section>
-  );
-}
-
-/**
- * The account's Home page: its /@name address, which Link Hub it shows, and
- * whether search engines may index it (plans/master-plan.md D11).
- */
-function HomeCard({
-  username,
-  home,
-  homeTitle,
-  onIndexableChange,
-}: {
-  username: string;
-  home: HomeSettingsResult;
-  homeTitle: string | null;
-  onIndexableChange: (indexable: boolean) => void;
-}) {
-  const hideId = useId();
-  // The main domain, known only in the browser (studio.identicuz.com shares identicuz.com).
-  const [origin, setOrigin] = useState<string | null>(null);
-  useEffect(() => setOrigin(publicOriginFrom(window.location.origin)), []);
-  const address = origin ? `${origin}/@${username}` : null;
-  return (
-    <div className="flex flex-col gap-3 rounded-2xl bg-card p-4 shadow-border" data-tour="home">
-      <div className="flex items-start gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-well text-foreground">
-          <House className="size-4" aria-hidden />
-        </span>
-        <div className="flex min-w-0 flex-col gap-1">
-          <p className="text-base font-medium text-foreground">Your Home page</p>
-          <p className="text-sm text-muted-foreground">
-            {home.homeId ? (
-              <>
-                <span className="text-foreground">{homeTitle || "Untitled"}</span> opens at{" "}
-              </>
-            ) : (
-              "Pick one of your Link Hubs below to show at "
-            )}
-            {address ? (
-              <a
-                href={address}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="break-all text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground"
-              >
-                {address.replace(/^https?:\/\//, "")}
-              </a>
-            ) : (
-              <span className="text-foreground">/@{username}</span>
-            )}
-            {home.homeId ? ". Its QR code always opens your Home page, whichever you pick." : "."}
-          </p>
-        </div>
-      </div>
-      {home.homeId ? (
-        <label
-          htmlFor={hideId}
-          className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-foreground"
-        >
-          <input
-            id={hideId}
-            type="checkbox"
-            checked={!home.indexable}
-            onChange={(event) => onIndexableChange(!event.target.checked)}
-            className="size-4 accent-foreground"
-          />
-          Hide from search engines
-        </label>
-      ) : null}
-    </div>
   );
 }
 

@@ -85,6 +85,7 @@ import { errorMessage as failureText, notify } from "@/lib/toast";
 import { LinkFields } from "@/components/studio/link-fields";
 import { ContactFields } from "@/components/studio/contact-fields";
 import { NewAccountSecrets, PageStatus } from "@/components/studio/page-status";
+import { StudioHomePrompt } from "@/components/home-page-panels";
 import { ClaimUsername, type AccountCreated } from "@/components/studio/claim-username";
 import { rememberLastAccount } from "@/lib/last-account";
 import { LinkPanel } from "@/components/studio/page-preview";
@@ -215,6 +216,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
   const [account, setAccount] = useState<Account>(undefined);
   /** The account's Home page and its permanent code (/h/<code>), once known. */
   const [home, setHome] = useState<HomeSettingsResult | null>(null);
+  const [homeBusy, setHomeBusy] = useState(false);
   /** The server answered that no library is unlocked here (not just "couldn't check"). */
   const [signedOut, setSignedOut] = useState(false);
   const [hadLibrary, setHadLibrary] = useState(false);
@@ -247,6 +249,15 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     }
     writeFlag(HAD_LIBRARY_KEY);
     saveAfterAccount.current = true;
+    // The Home page settings were read while signed out: read them again, so
+    // the studio can offer /@name once the first Link Hub is saved.
+    void getLibrary()
+      .then((library) => {
+        if (library.unlocked) setHome(library.home);
+      })
+      .catch(() => {
+        // the offer just waits for the next visit
+      });
   }, []);
 
   const canSave = Boolean(account?.username);
@@ -339,6 +350,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
 
   async function makeHome() {
     if (!pageId) return;
+    setHomeBusy(true);
     try {
       const next = await notify.promise(setHomePage({ data: { id: pageId } }), {
         loading: "Making it your Home page…",
@@ -353,6 +365,8 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
       setHome(next);
     } catch {
       // the toast says what went wrong
+    } finally {
+      setHomeBusy(false);
     }
   }
   const lowContrast = isLowContrast(fg, bg);
@@ -917,16 +931,22 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
               pageUrl={pageUrl}
               localOnly={pageUrl ? isLocalOrigin(pageUrl) : false}
               codeTarget={pageUrl ? (homeCode ? "home" : "page") : null}
-              onMakeHome={
-                pageKind === "links" && pageId && !isHome && account?.username
-                  ? () => void makeHome()
-                  : undefined
-              }
               idleHint={
                 pageKind === "links"
                   ? "Add a label and address. The mark opens one page with every link."
                   : "Add a name. The mark opens a contact page with a Save contact button."
               }
+            />
+          ) : null}
+
+          {/* The account's public Home page (/@name): offered once a Link Hub is
+              saved, after the new account's secrets are put away. */}
+          {pageKind === "links" && pageId && account?.username && home && !passcode ? (
+            <StudioHomePrompt
+              username={account.username}
+              state={isHome ? "this" : home.homeId ? "other" : "none"}
+              busy={homeBusy}
+              onMake={() => void makeHome()}
             />
           ) : null}
 
