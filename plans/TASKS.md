@@ -143,7 +143,7 @@ Suspension and deletion have no buttons yet (sessions 5 and 6), so those states 
 
 ## Session 4 — 16 Nov 2026: Home pages at `/@name` and permanent QR codes
 
-Master plan phase 3, page half, with the `/@name` change (landing.md D4). Built on `cloudflare-port` on top of `fa4080d`. **No migration** (it uses 0019's tables). **Not committed, not on staging, not on production.** Checked locally: unit tests, PGlite, and Edge (Playwright) against the dev server and the Docker database.
+Master plan phase 3, page half, with the `/@name` change (landing.md D4). **Committed as `67d8512`, pushed to GitHub (`cloudflare-port`), and deployed to staging as `ad39396d`** (16 Nov 2026). **No migration** (it uses 0019's tables). **Not on production yet.** Checked locally (unit tests, PGlite, Edge against the dev server) and on staging.
 
 - [~] **`/@name` route** (`src/routes/@{$username}.tsx`): the name's shape is checked before any query; lookup by `username_key`; another spelling gets a 301 to the stored one (`/@Home_Tester?s=q&utm_source=ig&next=…` → `/@home-tester?s=q&utm_source=ig`, everything else dropped); `Cache-Control: no-store`; indexed only when live and the owner allows it, with a canonical link and `ProfilePage` data (`Organization` for a verified company); otherwise `noindex`. *Checked: local.*
 - [~] **`/h/<code>` route** (`src/routes/h/$code.tsx`): opens the account's current Home page; canonical to `/@name` when indexable, else `noindex`; `no-store`. An erased account's code says "This page no longer exists" forever. *Checked: local (switching the Home page moves the code along; PGlite for the erased case).*
@@ -156,8 +156,16 @@ Master plan phase 3, page half, with the `/@name` change (landing.md D4). Built 
 - [~] **Verified company badge on `/@name`** (protected-names.md §5). *Checked: local.*
 - [~] **New-owner banner:** "@name has a new owner since 14 Nov 2026" for 30 days after a name changed hands. Nothing can change hands yet, so it was checked by editing the database. *Checked: unit tests, local.*
 - [~] **Analytics:** each visit records `entry`: `page` (`/l/`), `username` (`/@name`) or `code` (`/h/`). *Checked: local, three visits recorded on the Home page as username/link, code/qr and page/link.*
-- [ ] **Commit session 4.**
-- [ ] **Deploy to staging** (no migration) and check there.
+- [~] **Commit session 4:** `67d8512` on `cloudflare-port`, pushed to GitHub, 16 Nov 2026. Not merged into `main` yet.
+- [~] **Deployed to staging** by Claude as `ad39396d` (staging database already in step: 14 applied, 0 pending). **Checked on staging** with a new account `@home-smoke-nov16`:
+  - studio: "Make this my Home page" turns the status into "This code always opens your Home page."; the downloaded QR code encodes exactly `https://staging.identicuz.com/h/kvy5tbst?s=q`
+  - My creations: Home card with `staging.identicuz.com/@home-smoke-nov16`, Home label, Home delete warning, "Hide from search engines" saved
+  - `/@home-smoke-nov16`: `noindex` while hidden; once allowed, canonical + ProfilePage data; always `no-store`
+  - `/h/kvy5tbst?s=q` and `/l/<id>`: canonical to `/@home-smoke-nov16`
+  - `/@Home_Smoke_Nov16?s=q&utm_source=ig&next=…` → 301 to `/@home-smoke-nov16?s=q&utm_source=ig`
+  - `/@smoke-nov11` (no Home page): 404 "Nothing here yet"; unknown name and code: 404 "This page is not here"
+  - `studio.staging.identicuz.com/@…` → 301 to `staging.identicuz.com/@…`
+  - visits recorded as username/link, code/qr (the `?s=q` marker removed from the address bar), page/link
 - [ ] **Production:** after staging is checked.
 
 **Notes for later sessions:**
@@ -212,10 +220,10 @@ Master plan phase 4.
 
 ## Next up
 
-**Now:** session 4 is built and checked locally. Next for it: commit, deploy to staging (no migration), then you check it.
+**Now (you):** check sessions 1, 3 and 4 on https://studio.staging.identicuz.com (the "How to check it yourself" steps in each session).
 
-**Waiting for you:** your check of sessions 1 and 3 on staging; the GitHub Actions run and environment secrets; resetting the Neon password. Then production for sessions 1, 3 (and 4), by hand.
+**Also waiting for you:** the GitHub Actions run and environment secrets; resetting the Neon password. Then: merge `cloudflare-port` into `main` again (session 4 is only on the branch) and deploy production by hand (migration 0019 first, then the code).
 
-**After that: session 5**, reports, takedown and the admin foundation (Report link, admin search, suspend, reclaim a name, image cache purge).
+**After that: session 5**, reports, takedown and the admin foundation.
 
 **Must come back to:** session 2 (see IMPORTANT at the top).
