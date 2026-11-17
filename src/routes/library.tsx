@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   ExternalLink,
+  House,
   KeyRound,
   Link2,
   Lock,
@@ -38,9 +39,13 @@ import {
   deleteCreation,
   getLibrary,
   lockLibrary,
+  setHomeIndexable,
+  setHomePage,
   unlockLibrary,
+  type HomeSettingsResult,
   type LibraryItem,
 } from "@/lib/creations.functions";
+import { publicOriginFrom } from "@/lib/hosts";
 import {
   forgetLastAccount,
   readLastAccount,
@@ -118,6 +123,7 @@ function LibraryPage() {
           username={library.username}
           expiresAt={library.expiresAt}
           creations={library.creations}
+          home={library.home}
           statsId={stats ?? null}
           requestedName={claim ?? null}
         />
@@ -298,12 +304,14 @@ function UnlockedLibrary({
   username,
   expiresAt,
   creations,
+  home: loadedHome,
   statsId,
   requestedName,
 }: {
   username: string | null;
   expiresAt: number;
   creations: LibraryItem[];
+  home: HomeSettingsResult;
   statsId: string | null;
   requestedName: string | null;
 }) {
@@ -354,6 +362,47 @@ function UnlockedLibrary({
   const tour = useTourChapter(LIBRARY_CHAPTER, creations.length > 0 && !statsId);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<LibraryItem | null>(null);
+  // The Home page, kept here so a change shows at once (the loader catches up).
+  const [home, setHome] = useState<HomeSettingsResult>(loadedHome);
+  useEffect(() => setHome(loadedHome), [loadedHome]);
+  const homeItem = creations.find((item) => item.id === home.homeId) ?? null;
+
+  async function makeHome(item: LibraryItem) {
+    setBusyId(item.id);
+    try {
+      const next = await notify.promise(setHomePage({ data: { id: item.id } }), {
+        loading: "Making it your Home page…",
+        success: {
+          title: "Home page set",
+          description: username
+            ? `“${itemName(item)}” now opens at /@${username}.`
+            : `“${itemName(item)}” is your Home page.`,
+        },
+        error: (err: unknown) => ({ title: "Not changed", description: errorText(err, "Try again.") }),
+      });
+      setHome(next);
+    } catch {
+      // the toast says what went wrong
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function changeIndexable(indexable: boolean) {
+    const before = home;
+    setHome({ ...home, indexable });
+    try {
+      setHome(await setHomeIndexable({ data: { indexable } }));
+      notify.success(indexable ? "Search engines may show it" : "Hidden from search engines", {
+        description: indexable
+          ? "Your Home page can appear in search results."
+          : "Search engines are asked not to show your Home page.",
+      });
+    } catch (err) {
+      setHome(before);
+      notify.error("Not changed", { description: errorText(err, "Try again.") });
+    }
+  }
 
   async function lock() {
     try {
@@ -438,13 +487,26 @@ function UnlockedLibrary({
         <LibrarySummary totals={weekStats?.totals ?? null} pageCount={creations.length} />
       ) : null}
 
+      {username && creations.some((item) => item.kind === "links") ? (
+        <HomeCard
+          username={username}
+          home={home}
+          homeTitle={homeItem ? homeItem.title : null}
+          onIndexableChange={(indexable) => void changeIndexable(indexable)}
+        />
+      ) : null}
+
       <ConfirmDialog
         open={pendingDelete !== null}
         onOpenChange={(open) => {
           if (!open) setPendingDelete(null);
         }}
         title={`Delete “${pendingDelete ? itemName(pendingDelete) : ""}”?`}
-        description="Its QR code will stop working. This can't be undone."
+        description={
+          pendingDelete && pendingDelete.id === home.homeId
+            ? `This is your Home page. ${username ? `/@${username}` : "Your Home address"} and its QR code will say "Nothing here yet" until you pick another Link Hub as your Home page. This page's own QR code stops working. This can't be undone.`
+            : "Its QR code will stop working. This can't be undone."
+        }
         cancelLabel="Keep it"
         actions={[
           {
@@ -494,8 +556,16 @@ function UnlockedLibrary({
                   )}
                 </span>
                 <span className="min-w-0">
-                  <span className="block truncate text-base font-medium text-foreground">
-                    {item.title || "Untitled"}
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate text-base font-medium text-foreground">
+                      {item.title || "Untitled"}
+                    </span>
+                    {item.id === home.homeId ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-foreground px-2 py-0.5 text-xs font-medium text-background">
+                        <House className="size-3" aria-hidden />
+                        Home
+                      </span>
+                    ) : null}
                   </span>
                   <span className="block text-sm text-muted-foreground">
                     {item.kind === "links" ? "Link Hub" : "Contact"} · edited{" "}
@@ -504,6 +574,19 @@ function UnlockedLibrary({
                         formatDistanceToNow(new Date(item.updatedAt), { addSuffix: true })
                       }
                     />
+                    {item.kind === "links" && item.id !== home.homeId && username ? (
+                      <>
+                        {" · "}
+                        <button
+                          type="button"
+                          disabled={busyId === item.id}
+                          onClick={() => void makeHome(item)}
+                          className="text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground disabled:opacity-50"
+                        >
+                          Make Home page
+                        </button>
+                      </>
+                    ) : null}
                   </span>
                 </span>
                 <WeekViews
@@ -580,6 +663,77 @@ function UnlockedLibrary({
         onClose={closeStats}
       />
     </section>
+  );
+}
+
+/**
+ * The account's Home page: its /@name address, which Link Hub it shows, and
+ * whether search engines may index it (plans/master-plan.md D11).
+ */
+function HomeCard({
+  username,
+  home,
+  homeTitle,
+  onIndexableChange,
+}: {
+  username: string;
+  home: HomeSettingsResult;
+  homeTitle: string | null;
+  onIndexableChange: (indexable: boolean) => void;
+}) {
+  const hideId = useId();
+  // The main domain, known only in the browser (studio.identicuz.com shares identicuz.com).
+  const [origin, setOrigin] = useState<string | null>(null);
+  useEffect(() => setOrigin(publicOriginFrom(window.location.origin)), []);
+  const address = origin ? `${origin}/@${username}` : null;
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl bg-card p-4 shadow-border" data-tour="home">
+      <div className="flex items-start gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-well text-foreground">
+          <House className="size-4" aria-hidden />
+        </span>
+        <div className="flex min-w-0 flex-col gap-1">
+          <p className="text-base font-medium text-foreground">Your Home page</p>
+          <p className="text-sm text-muted-foreground">
+            {home.homeId ? (
+              <>
+                <span className="text-foreground">{homeTitle || "Untitled"}</span> opens at{" "}
+              </>
+            ) : (
+              "Pick one of your Link Hubs below to show at "
+            )}
+            {address ? (
+              <a
+                href={address}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="break-all text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground"
+              >
+                {address.replace(/^https?:\/\//, "")}
+              </a>
+            ) : (
+              <span className="text-foreground">/@{username}</span>
+            )}
+            {home.homeId ? ". Its QR code always opens your Home page, whichever you pick." : "."}
+          </p>
+        </div>
+      </div>
+      {home.homeId ? (
+        <label
+          htmlFor={hideId}
+          className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-foreground"
+        >
+          <input
+            id={hideId}
+            type="checkbox"
+            checked={!home.indexable}
+            onChange={(event) => onIndexableChange(!event.target.checked)}
+            className="size-4 accent-foreground"
+          />
+          Hide from search engines
+        </label>
+      ) : null}
+    </div>
   );
 }
 

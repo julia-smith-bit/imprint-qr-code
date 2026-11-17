@@ -4,6 +4,7 @@ import {
   QR_VALUE,
   type ContactAction,
   type EventBody,
+  type EventEntry,
   type ShareChannel,
   type EventSource,
 } from "@/lib/analytics";
@@ -28,7 +29,7 @@ function send(body: EventBody) {
  * then removed from the address bar, so a link copied from here counts as a
  * link. Clicks carry the source of the visit they belong to.
  */
-export function usePageTracking(id: string) {
+export function usePageTracking(id: string, entry: EventEntry = "page") {
   const source = useRef<EventSource>("link");
 
   useEffect(() => {
@@ -48,6 +49,7 @@ export function usePageTracking(id: string) {
       id,
       type: "view",
       source: source.current,
+      entry,
       ref: document.referrer || undefined,
       utm: {
         s: url.searchParams.get("utm_source") ?? undefined,
@@ -55,24 +57,25 @@ export function usePageTracking(id: string) {
         c: url.searchParams.get("utm_campaign") ?? undefined,
       },
     });
-  }, [id]);
+  }, [id, entry]);
 
   /** A tapped link or profile: its item id, and its position for older servers. */
   const trackClick = useCallback(
     (target: string, index?: number) =>
-      send({ id, type: "click", source: source.current, target, index }),
-    [id],
+      send({ id, type: "click", source: source.current, entry, target, index }),
+    [id, entry],
   );
   const trackAction = useCallback(
-    (action: ContactAction) => send({ id, type: "action", source: source.current, action }),
-    [id],
+    (action: ContactAction) =>
+      send({ id, type: "action", source: source.current, entry, action }),
+    [id, entry],
   );
 
   /** The page was shared (counted only once it really was: a cancelled sheet isn't). */
   const trackShare = useCallback(
     (channel: ShareChannel) =>
-      send({ id, type: "action", source: source.current, action: "share", channel }),
-    [id],
+      send({ id, type: "action", source: source.current, entry, action: "share", channel }),
+    [id, entry],
   );
 
   return { trackClick, trackAction, trackShare };

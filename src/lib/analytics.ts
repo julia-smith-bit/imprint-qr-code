@@ -44,6 +44,11 @@ export function hasComparablePeriod(previousStart: string, trackedDay: string): 
 
 export type EventType = "view" | "click" | "action";
 export type EventSource = "qr" | "link";
+
+/** How the visit arrived: the page's own link (/l/<id>), /@name, or a permanent code (/h/<code>). */
+export type EventEntry = "page" | "username" | "code";
+
+const ENTRIES: readonly EventEntry[] = ["page", "username", "code"];
 export const CONTACT_ACTIONS = ["call", "email", "website", "save", "map"] as const;
 export type ContactAction = (typeof CONTACT_ACTIONS)[number];
 
@@ -101,6 +106,8 @@ export type EventBody = {
   action?: ContactAction | typeof SHARE_LABEL;
   /** action "share": how it was shared. */
   channel?: ShareChannel;
+  /** How the visit arrived; older pages don't send it. */
+  entry?: EventEntry;
 };
 
 export type CleanEvent = {
@@ -117,6 +124,8 @@ export type CleanEvent = {
   action: ContactAction | typeof SHARE_LABEL | null;
   /** A share's channel (action "share" only). */
   channel: ShareChannel | null;
+  /** How the visit arrived, or null when the page didn't say. */
+  entry: EventEntry | null;
 };
 
 /** Drops control characters (C0 and DEL). */
@@ -155,6 +164,7 @@ export function sanitizeEvent(body: unknown, ownHost: string): CleanEvent | null
     linkIndex: null,
     action: null,
     channel: null,
+    entry: ENTRIES.includes(raw.entry as EventEntry) ? (raw.entry as EventEntry) : null,
   };
   if (type === "view") {
     event.referrerHost = referrerHost(raw.ref, ownHost);

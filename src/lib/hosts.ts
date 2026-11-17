@@ -101,6 +101,15 @@ export function neverIndexed(path: string): boolean {
 }
 
 /**
+ * Paths never cached anywhere: /@name and /h/<code> show whoever owns the name
+ * or code right now. After a transfer, a suspension or a deletion, a cached
+ * copy would keep serving the previous owner's page (plans/usernames.md §4).
+ */
+export function neverCached(path: string): boolean {
+  return path.startsWith("/@") || path.startsWith("/h/");
+}
+
+/**
  * The address QR codes and shared links should carry, from where the studio is
  * open: `studio.identicuz.com` shares `identicuz.com`. Anywhere else (localhost,
  * *.workers.dev) is a single host and shares itself.

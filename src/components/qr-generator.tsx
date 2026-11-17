@@ -47,6 +47,7 @@ import {
 } from "@/lib/qr-client";
 import { qrUrl } from "@/lib/analytics";
 import { creationPath, type CreationKind } from "@/lib/creations";
+import { setHomePage, type HomeSettingsResult } from "@/lib/creations.functions";
 import { getCreationForEdit, getLibrary } from "@/lib/creations.functions";
 import {
   checkContactDraft,
@@ -212,6 +213,8 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
   } | null>(null);
   const [origin, setOrigin] = useState<string | null>(null);
   const [account, setAccount] = useState<Account>(undefined);
+  /** The account's Home page and its permanent code (/h/<code>), once known. */
+  const [home, setHome] = useState<HomeSettingsResult | null>(null);
   /** The server answered that no library is unlocked here (not just "couldn't check"). */
   const [signedOut, setSignedOut] = useState(false);
   const [hadLibrary, setHadLibrary] = useState(false);
@@ -318,11 +321,40 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
       panel.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
     }
   }
+  // The Home page is shared as /@name and its mark encodes the account's
+  // permanent code (/h/<code>): a name changing hands can't redirect printed
+  // codes, and switching the Home page moves every printed code along with it.
+  const isHome = pageKind === "links" && Boolean(pageId) && pageId === home?.homeId;
+  const homeCode = isHome ? (home?.homeCode ?? null) : null;
   const pageUrl =
-    pageKind && pageId && origin ? `${origin}${creationPath(pageKind, pageId)}` : null;
+    pageKind && pageId && origin
+      ? isHome && account?.username
+        ? `${origin}/@${account.username}`
+        : `${origin}${creationPath(pageKind, pageId)}`
+      : null;
+  const markUrl = pageUrl && origin && homeCode ? `${origin}/h/${homeCode}` : pageUrl;
   // The mark carries a scan marker (?s=q) so analytics can tell scans from
   // shared links; the address shown and copied stays the plain page URL.
-  const content = pageKind ? (pageUrl ? qrUrl(pageUrl) : "") : payloadText(kind, text);
+  const content = pageKind ? (markUrl ? qrUrl(markUrl) : "") : payloadText(kind, text);
+
+  async function makeHome() {
+    if (!pageId) return;
+    try {
+      const next = await notify.promise(setHomePage({ data: { id: pageId } }), {
+        loading: "Making it your Home page…",
+        success: {
+          title: "This is your Home page",
+          description: account?.username
+            ? `It opens at /@${account.username}. Download the new code: it always opens your Home page.`
+            : "Download the new code: it always opens your Home page.",
+        },
+        error: (err: unknown) => ({ title: "Not changed", description: failureText(err) }),
+      });
+      setHome(next);
+    } catch {
+      // the toast says what went wrong
+    }
+  }
   const lowContrast = isLowContrast(fg, bg);
   const ratio = contrastRatio(fg, bg);
   const canDownload =
@@ -341,6 +373,7 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
     void getLibrary()
       .then((library) => {
         setAccount(library.unlocked ? { username: library.username } : null);
+        setHome(library.unlocked ? library.home : null);
         setSignedOut(!library.unlocked);
         if (library.unlocked) writeFlag(HAD_LIBRARY_KEY);
       })
@@ -883,6 +916,12 @@ export function QrGenerator({ editId = null }: { editId?: string | null }) {
               note={sync.note}
               pageUrl={pageUrl}
               localOnly={pageUrl ? isLocalOrigin(pageUrl) : false}
+              codeTarget={pageUrl ? (homeCode ? "home" : "page") : null}
+              onMakeHome={
+                pageKind === "links" && pageId && !isHome && account?.username
+                  ? () => void makeHome()
+                  : undefined
+              }
               idleHint={
                 pageKind === "links"
                   ? "Add a label and address. The mark opens one page with every link."

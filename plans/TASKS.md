@@ -141,20 +141,36 @@ Suspension and deletion have no buttons yet (sessions 5 and 6), so those states 
 
 **Session log:** typecheck clean; 466 tests pass (22 new); lint has no new warnings; production build and public-bundle check pass. Local Docker database: 0019 applied over two existing accounts (both backfilled as owned, with history); new sign-up `@tester-two` got its registry row, history and recovery key; suspending it took its page and vCard offline (404), kept sign-in working, refused saving with the suspended message; the deleting state did the same; clearing both brought the page back; a held name read as "taken" in the picker. One existing test was narrowed (`org-claims.test.ts` now checks only 0015's rename rows), since 0019 adds history rows.
 
-## Session 4: Home pages at `/@name` and permanent QR codes
+## Session 4 — 16 Nov 2026: Home pages at `/@name` and permanent QR codes
 
-Master plan phase 3, page half, with the `/@name` change (landing.md D4).
+Master plan phase 3, page half, with the `/@name` change (landing.md D4). Built on `cloudflare-port` on top of `fa4080d`. **No migration** (it uses 0019's tables). **Not committed, not on staging, not on production.** Checked locally: unit tests, PGlite, and Edge (Playwright) against the dev server and the Docker database.
 
-- [ ] **`/@name` route** (`src/routes/@{$username}.tsx`): format checked before any query; look up by `username_key`; 301 to the stored spelling (`/@John_Doe` → `/@john-doe`), keeping only `s` and `utm_*`; `no-store`; `index` only when live and `home_indexable`; canonical link; `ProfilePage` data; real 404 with a friendly page.
-- [ ] **`/h/<code>` route:** same lookup by code; canonical to `/@name` when indexable, else `noindex`; a deleted account's code says "This page no longer exists" forever.
-- [ ] **Shared Link Hub component:** move `LinksPage`/`LinkList` into `src/components/link-hub-page.tsx`.
-- [ ] **`setHomePage`:** owner's own Link Hub only; contact pages refused. `getLibrary` returns `homeId` and `homeCode`.
-- [ ] **QR codes:** the Home page's QR encodes `/h/<code>?s=q`; page-status says "This code always opens your Home page" or "…this page".
-- [ ] **Studio UI:** "Make this my Home page", Home pill in My creations, warning when deleting the Home page, "Hide from search engines" toggle.
-- [ ] **`/l/<id>`** canonical to `/@name` when it's the Home page, else `noindex`.
-- [ ] **Verified company badge on `/@name`** (protected-names.md §5).
-- [ ] **New-owner banner** for 30 days after a change of owner.
-- [ ] **Analytics:** visits record `entry` (`page`, `username`, `code`) on the right page.
+- [~] **`/@name` route** (`src/routes/@{$username}.tsx`): the name's shape is checked before any query; lookup by `username_key`; another spelling gets a 301 to the stored one (`/@Home_Tester?s=q&utm_source=ig&next=…` → `/@home-tester?s=q&utm_source=ig`, everything else dropped); `Cache-Control: no-store`; indexed only when live and the owner allows it, with a canonical link and `ProfilePage` data (`Organization` for a verified company); otherwise `noindex`. *Checked: local.*
+- [~] **`/h/<code>` route** (`src/routes/h/$code.tsx`): opens the account's current Home page; canonical to `/@name` when indexable, else `noindex`; `no-store`. An erased account's code says "This page no longer exists" forever. *Checked: local (switching the Home page moves the code along; PGlite for the erased case).*
+- [~] **Friendly 404s** for both routes, always a real 404 with `noindex` and `no-store`: "This page is not here" (unknown name or code), "Nothing here yet · @name hasn't set up a Home page yet" (no Home page), "This page is no longer available" (suspended, deleting, or a name held after an erase). *Checked: local.*
+- [~] **Shared Link Hub component** `src/components/link-hub-page.tsx`, used by `/l/<id>`, `/@name` and `/h/<code>`.
+- [~] **`setHomePage` / `setHomeIndexable`** (`src/lib/creations.functions.ts`, `src/lib/home-pages.ts`): the owner's own Link Hubs only; contact pages refused ("Contact pages stay private"); refused for read-only accounts; rate-limited. The Home code is made the first time a Home page is set, and never changes. `getLibrary` returns `home` (id, code, search setting). *Checked: PGlite, local.*
+- [~] **QR codes:** the Home page's code encodes `<site>/h/<code>?s=q`, and it's shared as `/@name`. The page status says "This code always opens your Home page." or "This code always opens this page." *Checked: local, the studio's downloaded SVG matches `http://localhost:8090/h/gzr8byjm?s=q` module for module.*
+- [~] **Studio UI:** "Make this my Home page" under the page status of a saved Link Hub; in My creations a "Your Home page" card (its `/@name` address and "Hide from search engines"), a **Home** label on the page, "Make Home page" on other Link Hubs, and a Home-specific warning before deleting it. *Checked: local, desktop and phone width.*
+- [~] **`/l/<id>`:** canonical to `/@name` when it's an indexable Home page, otherwise `noindex`. **This changes production once deployed:** Link Hubs that aren't a Home page stop being indexed by search engines (master plan D11). *Checked: local.*
+- [~] **Verified company badge on `/@name`** (protected-names.md §5). *Checked: local.*
+- [~] **New-owner banner:** "@name has a new owner since 14 Nov 2026" for 30 days after a name changed hands. Nothing can change hands yet, so it was checked by editing the database. *Checked: unit tests, local.*
+- [~] **Analytics:** each visit records `entry`: `page` (`/l/`), `username` (`/@name`) or `code` (`/h/`). *Checked: local, three visits recorded on the Home page as username/link, code/qr and page/link.*
+- [ ] **Commit session 4.**
+- [ ] **Deploy to staging** (no migration) and check there.
+- [ ] **Production:** after staging is checked.
+
+**Notes for later sessions:**
+- Session 6's erase step must set the held name's `reason` to `deleted`: that's how `/@name` tells "no longer available" from "not here".
+- An erased account's Home code keeps its row with no owner (0019 never deletes codes), so printed codes say "no longer exists" forever.
+
+**How to check it yourself** (once it's on staging; locally with `npm run dev -- --port 8090`):
+1. Save a Link Hub, then press "Make this my Home page" under the page status. The line changes to "This code always opens your Home page."; download the QR code and scan it with a phone: it opens `/h/<code>`, which shows your page.
+2. Open `identicuz.com/@yourname` (or `/@YourName`: it moves to the right spelling).
+3. In My creations: the "Your Home page" card, the Home label, "Make Home page" on another Link Hub (the QR code you printed now opens that one), "Hide from search engines".
+4. Try `/@someone-without-a-home-page` and `/@nobody-at-all`: "Nothing here yet" and "This page is not here".
+
+**Session log:** typecheck clean; 484 tests pass (17 new in `src/lib/home-pages.test.ts`, plus `neverCached` host tests; two existing tests updated for the new `entry` field); lint has no new warnings; production build passes; public pages load 224.9 KB gzipped (was 223.0), with no studio-only code. One bug found and fixed while checking: the `/@name` redirect carried every query parameter along (the router merges them); it now builds the address from the stored name and the kept tags only. The local dev server Claude Code stopped on 16 Nov had left its server process running; Claude stopped that old process before starting a fresh one, and stopped the fresh one after the checks.
 
 ## Session 5: reports, takedown and the admin foundation
 
@@ -196,10 +212,10 @@ Master plan phase 4.
 
 ## Next up
 
-**Now (you):** check sessions 1 and 3 on https://studio.staging.identicuz.com, look at the GitHub Actions tab for why Deploy didn't run, set the environment secrets, and reset the Neon `neondb_owner` password (it was shared in chat).
+**Now:** session 4 is built and checked locally. Next for it: commit, deploy to staging (no migration), then you check it.
 
-**Then:** production for sessions 1 and 3, by hand from the Actions tab once the secrets are in (migration 0019 first, then the code).
+**Waiting for you:** your check of sessions 1 and 3 on staging; the GitHub Actions run and environment secrets; resetting the Neon password. Then production for sessions 1, 3 (and 4), by hand.
 
-**After that: session 4**, Home pages at `/@name` and permanent QR codes (`/h/<code>`).
+**After that: session 5**, reports, takedown and the admin foundation (Report link, admin search, suspend, reclaim a name, image cache purge).
 
 **Must come back to:** session 2 (see IMPORTANT at the top).

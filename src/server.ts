@@ -1,6 +1,6 @@
 import handler from "@tanstack/react-start/server-entry";
 import { withDbScope } from "@/lib/db";
-import { hostConfig, neverIndexed, routeHost } from "@/lib/hosts";
+import { hostConfig, neverCached, neverIndexed, routeHost } from "@/lib/hosts";
 
 type Env = {
   IMPRINT_APP_ENV?: string;
@@ -42,12 +42,14 @@ export default {
       env.IMPRINT_APP_ENV !== "production" ||
       missing ||
       neverIndexed(url.pathname);
-    if (!hide) return response;
+    // A missing page may exist a minute later (or be gone for good), and a
+    // username or code page shows whoever owns it now: never keep either.
+    const noStore = missing || neverCached(url.pathname);
+    if (!hide && !noStore) return response;
 
-    const hidden = new Response(response.body, response);
-    hidden.headers.set("x-robots-tag", "noindex");
-    // A missing page may exist a minute later (or be gone for good): never keep it.
-    if (missing) hidden.headers.set("cache-control", "no-store");
-    return hidden;
+    const changed = new Response(response.body, response);
+    if (hide) changed.headers.set("x-robots-tag", "noindex");
+    if (noStore) changed.headers.set("cache-control", "no-store");
+    return changed;
   },
 };

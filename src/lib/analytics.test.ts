@@ -59,6 +59,8 @@ describe("sanitizeEvent", () => {
       linkIndex: null,
       action: null,
       channel: null,
+      // No entry sent (an older page): null.
+      entry: null,
     });
   });
   it("treats any unknown source as a link", () => {

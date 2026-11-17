@@ -342,15 +342,27 @@ export function PageHeading({
   );
 }
 
-export function MissingPage({ what }: { what: string }) {
+/**
+ * A page that isn't there. `what` gives the usual wording ("The link list was
+ * removed…"); `title` and `body` replace it (/@name and /h/<code> say why).
+ */
+export function MissingPage({
+  what = "page",
+  title = "This page is not here",
+  body,
+}: {
+  what?: string;
+  title?: string;
+  body?: string;
+}) {
   return (
     <div className="stagger-in flex flex-col items-center gap-3 pt-16 text-center">
       <p className="text-xs font-medium uppercase tracking-mark text-muted-foreground">Identicuz</p>
       <h1 className="font-display text-4xl leading-tight tracking-display text-foreground">
-        This page is not here
+        {title}
       </h1>
       <p className="max-w-sm text-base text-muted-foreground">
-        The {what} was removed or the address is wrong.
+        {body ?? `The ${what} was removed or the address is wrong.`}
       </p>
     </div>
   );

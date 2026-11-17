@@ -10,12 +10,14 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AtChar123usernameChar125RouteImport } from './routes/@{$username}'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as LibraryRouteImport } from './routes/library'
 import { Route as RecoverRouteImport } from './routes/recover'
 import { Route as ApiERouteImport } from './routes/api/e'
 import { Route as ApiQrRouteImport } from './routes/api/qr'
 import { Route as CIdRouteImport } from './routes/c/$id'
+import { Route as HCodeRouteImport } from './routes/h/$code'
 import { Route as IIdRouteImport } from './routes/i/$id'
 import { Route as LIdRouteImport } from './routes/l/$id'
 import { Route as ApiStatsIdRouteImport } from './routes/api/stats.$id'
@@ -26,6 +28,12 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AtChar123usernameChar125Route =
+  AtChar123usernameChar125RouteImport.update({
+    id: '/@{$username}',
+    path: '/@{$username}',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AdminRoute = AdminRouteImport.update({
   id: '/admin',
   path: '/admin',
@@ -56,6 +64,11 @@ const CIdRoute = CIdRouteImport.update({
   path: '/c/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HCodeRoute = HCodeRouteImport.update({
+  id: '/h/$code',
+  path: '/h/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IIdRoute = IIdRouteImport.update({
   id: '/i/$id',
   path: '/i/$id',
@@ -79,12 +92,14 @@ const ApiVcardIdRoute = ApiVcardIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/@{$username}': typeof AtChar123usernameChar125Route
   '/admin': typeof AdminRoute
   '/library': typeof LibraryRoute
   '/recover': typeof RecoverRoute
   '/api/e': typeof ApiERoute
   '/api/qr': typeof ApiQrRoute
   '/c/$id': typeof CIdRoute
+  '/h/$code': typeof HCodeRoute
   '/i/$id': typeof IIdRoute
   '/l/$id': typeof LIdRoute
   '/api/stats/$id': typeof ApiStatsIdRoute
@@ -92,12 +107,14 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/@{$username}': typeof AtChar123usernameChar125Route
   '/admin': typeof AdminRoute
   '/library': typeof LibraryRoute
   '/recover': typeof RecoverRoute
   '/api/e': typeof ApiERoute
   '/api/qr': typeof ApiQrRoute
   '/c/$id': typeof CIdRoute
+  '/h/$code': typeof HCodeRoute
   '/i/$id': typeof IIdRoute
   '/l/$id': typeof LIdRoute
   '/api/stats/$id': typeof ApiStatsIdRoute
@@ -106,12 +123,14 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/@{$username}': typeof AtChar123usernameChar125Route
   '/admin': typeof AdminRoute
   '/library': typeof LibraryRoute
   '/recover': typeof RecoverRoute
   '/api/e': typeof ApiERoute
   '/api/qr': typeof ApiQrRoute
   '/c/$id': typeof CIdRoute
+  '/h/$code': typeof HCodeRoute
   '/i/$id': typeof IIdRoute
   '/l/$id': typeof LIdRoute
   '/api/stats/$id': typeof ApiStatsIdRoute
@@ -121,12 +140,14 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/@{$username}'
     | '/admin'
     | '/library'
     | '/recover'
     | '/api/e'
     | '/api/qr'
     | '/c/$id'
+    | '/h/$code'
     | '/i/$id'
     | '/l/$id'
     | '/api/stats/$id'
@@ -134,12 +155,14 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/@{$username}'
     | '/admin'
     | '/library'
     | '/recover'
     | '/api/e'
     | '/api/qr'
     | '/c/$id'
+    | '/h/$code'
     | '/i/$id'
     | '/l/$id'
     | '/api/stats/$id'
@@ -147,12 +170,14 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/@{$username}'
     | '/admin'
     | '/library'
     | '/recover'
     | '/api/e'
     | '/api/qr'
     | '/c/$id'
+    | '/h/$code'
     | '/i/$id'
     | '/l/$id'
     | '/api/stats/$id'
@@ -161,12 +186,14 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AtChar123usernameChar125Route: typeof AtChar123usernameChar125Route
   AdminRoute: typeof AdminRoute
   LibraryRoute: typeof LibraryRoute
   RecoverRoute: typeof RecoverRoute
   ApiERoute: typeof ApiERoute
   ApiQrRoute: typeof ApiQrRoute
   CIdRoute: typeof CIdRoute
+  HCodeRoute: typeof HCodeRoute
   IIdRoute: typeof IIdRoute
   LIdRoute: typeof LIdRoute
   ApiStatsIdRoute: typeof ApiStatsIdRoute
@@ -180,6 +207,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/@{$username}': {
+      id: '/@{$username}'
+      path: '/@{$username}'
+      fullPath: '/@{$username}'
+      preLoaderRoute: typeof AtChar123usernameChar125RouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin': {
@@ -224,6 +258,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/h/$code': {
+      id: '/h/$code'
+      path: '/h/$code'
+      fullPath: '/h/$code'
+      preLoaderRoute: typeof HCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/i/$id': {
       id: '/i/$id'
       path: '/i/$id'
@@ -257,12 +298,14 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AtChar123usernameChar125Route: AtChar123usernameChar125Route,
   AdminRoute: AdminRoute,
   LibraryRoute: LibraryRoute,
   RecoverRoute: RecoverRoute,
   ApiERoute: ApiERoute,
   ApiQrRoute: ApiQrRoute,
   CIdRoute: CIdRoute,
+  HCodeRoute: HCodeRoute,
   IIdRoute: IIdRoute,
   LIdRoute: LIdRoute,
   ApiStatsIdRoute: ApiStatsIdRoute,

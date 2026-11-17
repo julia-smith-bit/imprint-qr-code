@@ -42,6 +42,8 @@ export const DB_LIMITS = {
   save: { max: HUB_SAVE_MAX, windowMs: MINUTE_MS },
   /** Find again: looking up a link's cover on request, per library. */
   coverFind: { max: 5, windowMs: 5 * MINUTE_MS },
+  /** Choosing the Home page or its search setting, per library. */
+  homeSettings: { max: 30, windowMs: HOUR_MS },
   saveDaily: { max: 1000, windowMs: DAY_MS },
 } as const;
 

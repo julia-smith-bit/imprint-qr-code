@@ -37,7 +37,7 @@ import {
   type BannerSettings,
   type ThemeSettings,
 } from "@/lib/theme";
-import { normalizeUsername, usernameKey } from "@/lib/username";
+import { isStoredUsernameShape, normalizeUsername, usernameKey } from "@/lib/username";
 
 // ---------- shared server helpers (dynamic imports keep them out of the client)
 
@@ -580,6 +580,8 @@ export type PublicCreation =
       theme: ThemeSettings;
       /** The company the owner is verified as, for the badge (plans/protected-names.md). */
       verifiedOrg?: string | null;
+      /** /l/<id> only: the /@name address when this is an indexable Home page. */
+      homeCanonical?: string | null;
     }
   | {
       kind: "contact";
@@ -589,6 +591,7 @@ export type PublicCreation =
       data: ContactData;
       theme: ThemeSettings;
       verifiedOrg?: string | null;
+      homeCanonical?: string | null;
     };
 
 type CreationRow = {
@@ -628,8 +631,156 @@ export const getPublicCreation = createServerFn({ method: "GET" })
     const row = await publicCreationRow(await db(), data.id);
     if (!row || row.kind !== data.kind) return null;
     const page = toPublic(row);
-    if (page) page.verifiedOrg = row.verified_org;
+    if (page) {
+      page.verifiedOrg = row.verified_org;
+      // A Home page's own address points search engines at /@name (D11).
+      page.homeCanonical =
+        row.home_of && row.home_indexable ? `${await publicSiteOrigin()}/@${row.home_of}` : null;
+    }
     return page;
+  });
+
+// ---------- Home pages (/@name) and permanent codes (/h/<code>)
+
+/**
+ * The main domain's origin for canonical links: IMPRINT_PUBLIC_SITE_URL, else
+ * this request's (with `studio.` dropped), as in single-host dev and previews.
+ */
+async function publicSiteOrigin(): Promise<string> {
+  const { readEnv } = await import("@/lib/env.server");
+  const configured = readEnv("IMPRINT_PUBLIC_SITE_URL")?.trim().replace(/\/+$/, "");
+  if (configured) return configured;
+  const { getRequest } = await import("@tanstack/react-start/server");
+  const { publicOriginFrom } = await import("@/lib/hosts");
+  return publicOriginFrom(new URL(getRequest().url).origin);
+}
+
+export type HomeMissingReason = "unknown" | "no-home" | "unavailable" | "gone";
+
+export type HomeSettingsResult = {
+  homeId: string | null;
+  homeCode: string | null;
+  indexable: boolean;
+};
+
+export type HomeView =
+  | {
+      /** The name was asked for in another spelling: send the visitor to the stored one. */
+      state: "redirect";
+      username: string;
+    }
+  | {
+      state: "home";
+      /** The Home page's id (analytics and the Link Hub's saved layout use it). */
+      id: string;
+      page: Extract<PublicCreation, { kind: "links" }>;
+      username: string | null;
+      /** Absolute /@name address, when the account has a name. */
+      canonical: string | null;
+      /** Whether search engines may index it (live, and the owner allows it). */
+      indexable: boolean;
+      /** "@name has a new owner since …", for 30 days after a change of owner. */
+      newOwnerSince: string | null;
+    }
+  | { state: "missing"; reason: HomeMissingReason; username: string | null };
+
+async function homeView(
+  lookup: import("@/lib/public-creation").HomeLookup,
+  fallbackUsername: string | null,
+): Promise<HomeView> {
+  if (!lookup.found) {
+    return { state: "missing", reason: lookup.reason, username: fallbackUsername };
+  }
+  const { row } = lookup;
+  const page = toPublic(row);
+  if (!page || page.kind !== "links") {
+    return { state: "missing", reason: "no-home", username: row.username ?? fallbackUsername };
+  }
+  page.verifiedOrg = row.verified_org;
+  const { newOwnerSince } = await import("@/lib/home-pages");
+  const since = newOwnerSince(row.owner_since, row.had_previous_owner, new Date());
+  const canonical = row.username ? `${await publicSiteOrigin()}/@${row.username}` : null;
+  return {
+    state: "home",
+    id: row.id,
+    page,
+    username: row.username,
+    canonical,
+    indexable: Boolean(canonical) && row.home_indexable,
+    newOwnerSince: since ? since.toISOString() : null,
+  };
+}
+
+/**
+ * /@name. The name's shape is checked before any query. Lookups go by key, so
+ * "/@John_Doe" and "/@johndoe" find "john-doe" and are sent to that spelling.
+ */
+export const getHomeByUsername = createServerFn({ method: "GET" })
+  .validator((input: { username: string }) => input)
+  .handler(async ({ data }): Promise<HomeView> => {
+    const asked = String(data.username ?? "").slice(0, 64);
+    const normalized = normalizeUsername(asked);
+    if (!isStoredUsernameShape(normalized)) {
+      return { state: "missing", reason: "unknown", username: null };
+    }
+    const { homeByUsername } = await import("@/lib/public-creation");
+    const lookup = await homeByUsername(await db(), usernameKey(normalized));
+    const stored = lookup.found ? lookup.row.username : null;
+    if (stored && stored !== asked) return { state: "redirect", username: stored };
+    return homeView(lookup, normalized);
+  });
+
+/** /h/<code>: what a Home page's QR code opens. The code's shape is checked first. */
+export const getHomeByCode = createServerFn({ method: "GET" })
+  .validator((input: { code: string }) => input)
+  .handler(async ({ data }): Promise<HomeView> => {
+    const { homeByCode } = await import("@/lib/public-creation");
+    const { isCodeShape } = await import("@/lib/home-pages");
+    const code = String(data.code ?? "").toLowerCase();
+    if (!isCodeShape(code)) return { state: "missing", reason: "unknown", username: null };
+    return homeView(await homeByCode(await db(), code), null);
+  });
+
+async function homeOwner() {
+  await assertSameOrigin();
+  const { requireActiveSession } = await import("@/lib/session.server");
+  const current = await requireActiveSession(LOCKED_MESSAGE);
+  const { enforceLimit } = await import("@/lib/guard.server");
+  await enforceLimit(
+    "home-settings",
+    DB_LIMITS.homeSettings,
+    "Too many changes. Try again later.",
+    current.libraryId,
+  );
+  return current;
+}
+
+/** Pick (or clear, with null) the Link Hub /@name shows. */
+export const setHomePage = createServerFn({ method: "POST" })
+  .validator((input: { id: string | null }) => input)
+  .handler(async ({ data }): Promise<HomeSettingsResult> => {
+    const id = data.id === null ? null : String(data.id ?? "");
+    if (id !== null && !isCreationId(id)) throw new Error("This page doesn't exist.");
+    const current = await homeOwner();
+    const sql = await db();
+    const { homeSettings, setHomeCreation } = await import("@/lib/home-pages");
+    const result = await setHomeCreation(sql, current.libraryId, id);
+    if (result === "not-found") throw new Error("This page belongs to a different passcode.");
+    if (result === "not-links") {
+      throw new Error("Only a Link Hub can be your Home page. Contact pages stay private.");
+    }
+    return homeSettings(sql, current.libraryId);
+  });
+
+/** "Hide from search engines" for the Home page (D11: indexable by default). */
+export const setHomeIndexable = createServerFn({ method: "POST" })
+  .validator((input: { indexable: boolean }) => input)
+  .handler(async ({ data }): Promise<HomeSettingsResult> => {
+    const current = await homeOwner();
+    const sql = await db();
+    const { homeSettings, setHomeIndexable: setIndexable } = await import("@/lib/home-pages");
+    await setIndexable(sql, current.libraryId, data.indexable === true);
+    return homeSettings(sql, current.libraryId);
   });
 
 // ---------- library ("My creations")
@@ -655,6 +806,8 @@ export type LibraryState =
       username: string | null;
       expiresAt: number;
       creations: LibraryItem[];
+      /** The Home page (/@name), its permanent code (/h/<code>) and search setting. */
+      home: HomeSettingsResult;
     };
 
 export const getLibrary = createServerFn({ method: "GET" }).handler(
@@ -671,10 +824,12 @@ export const getLibrary = createServerFn({ method: "GET" }).handler(
       order by updated_at desc
       limit 200
     `;
+    const { homeSettings } = await import("@/lib/home-pages");
     return {
       unlocked: true,
       username: current.username,
       expiresAt: current.expiresAt,
+      home: await homeSettings(sql, current.libraryId),
       creations: rows.map((row) => ({
         id: row.id,
         kind: row.kind,

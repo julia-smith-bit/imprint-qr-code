@@ -105,12 +105,12 @@ export async function recordEvent(request: Request, body: unknown): Promise<void
     insert into page_events (
       creation_id, type, source, target_url, target_label,
       referrer_host, utm_source, utm_medium, utm_campaign,
-      visitor, country, region, city, device, os, browser
+      visitor, country, region, city, device, os, browser, entry
     ) values (
       ${event.creationId}, ${event.type}, ${event.source}, ${targetUrl}, ${targetLabel},
       ${event.referrerHost}, ${event.utmSource}, ${event.utmMedium}, ${event.utmCampaign},
       ${visitor}, ${geo.country}, ${geo.region}, ${geo.city},
-      ${agent.device}, ${agent.os}, ${agent.browser}
+      ${agent.device}, ${agent.os}, ${agent.browser}, ${event.entry}
     )
   `;
 

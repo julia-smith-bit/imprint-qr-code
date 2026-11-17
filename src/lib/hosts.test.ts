@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { hostConfig, neverIndexed, publicOriginFrom, routeHost } from "./hosts.ts";
+import { hostConfig, neverCached, neverIndexed, publicOriginFrom, routeHost } from "./hosts.ts";
 
 const config = hostConfig("https://identicuz.com", "https://studio.identicuz.com");
 const route = (host: string, path: string, method = "GET", search = "") =>
@@ -117,6 +117,18 @@ describe("neverIndexed", () => {
   it("leaves Link Hubs and other pages to the usual rules", () => {
     for (const path of ["/l/abc", "/h/abc", "/@cozimo", "/", "/contact", "/i/abc"]) {
       assert.equal(neverIndexed(path), false, path);
+    }
+  });
+});
+
+describe("neverCached", () => {
+  it("keeps username and code pages out of every cache", () => {
+    assert.equal(neverCached("/@cozimo"), true);
+    assert.equal(neverCached("/h/k7m2x9pd"), true);
+  });
+  it("leaves pages with their own address alone", () => {
+    for (const path of ["/l/abc", "/c/abc", "/i/abc", "/", "/library", "/home"]) {
+      assert.equal(neverCached(path), false, path);
     }
   });
 });
