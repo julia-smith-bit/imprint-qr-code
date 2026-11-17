@@ -152,7 +152,7 @@ Master plan phase 3, page half, with the `/@name` change (landing.md D4). **Comm
 - [~] **`setHomePage` / `setHomeIndexable`** (`src/lib/creations.functions.ts`, `src/lib/home-pages.ts`): the owner's own Link Hubs only; contact pages refused ("Contact pages stay private"); refused for read-only accounts; rate-limited. The Home code is made the first time a Home page is set, and never changes. `getLibrary` returns `home` (id, code, search setting). *Checked: PGlite, local.*
 - [~] **QR codes:** the Home page's code encodes `<site>/h/<code>?s=q`, and it's shared as `/@name`. The page status says "This code always opens your Home page." or "This code always opens this page." *Checked: local, the studio's downloaded SVG matches `http://localhost:8090/h/gzr8byjm?s=q` module for module.*
 - [~] **Studio UI:** "Make this my Home page" under the page status of a saved Link Hub; in My creations a "Your Home page" card (its `/@name` address and "Hide from search engines"), a **Home** label on the page, "Make Home page" on other Link Hubs, and a Home-specific warning before deleting it. *Checked: local, desktop and phone width.*
-  - **Redone 16 Nov 2026 at your request ("not exactly obvious how to make it a Home page"),** in `src/components/home-page-panels.tsx`. Not committed, not on staging yet. *Checked: local, desktop and phone width; the design detector found nothing.*
+  - **Redone 16 Nov 2026 at your request ("not exactly obvious how to make it a Home page"),** in `src/components/home-page-panels.tsx`. **Committed as `ca76018`, pushed, and deployed to staging as `dd94b032`.** *Checked: local, desktop and phone width (the design detector found nothing); and on staging with `@panel-smoke-nov16`: the studio offer, "Not now", making it the Home page, the "Your Home page" card in My creations, and `/@panel-smoke-nov16` answering 200.*
     - **Studio, no Home page yet:** a callout under the saved Link Hub, "Make this your Home page", explaining why (one address for your bio, business cards and email signature; its QR code never changes, and printed codes follow if you switch), the address itself set large (`identicuz.com/@name · Not set up yet`), a primary "Make this my Home page" button and "Not now". It waits until a new account's passcode and recovery key are put away. "Not now" shrinks it to one line ("No Home page yet: /@name shows nothing") with the button still there, on that device.
     - **Studio, another page is the Home page:** one line with "Make this my Home page instead".
     - **Studio, this page is the Home page:** "This is your Home page at identicuz.com/@name" with Copy link.
@@ -227,9 +227,9 @@ Master plan phase 4.
 
 ## Next up
 
-**Now (you):** look at the new Home page prompts (studio and My creations); say if they're clear enough. Then I commit them, push, and deploy to staging.
+**Now (you):** try the Home page prompts on https://studio.staging.identicuz.com (for example with `@cozimo`: open your Link Hub in the studio, or My creations), and check sessions 1, 3 and 4 there.
 
-**Also waiting for you:** your check of sessions 1, 3 and 4 on staging; the GitHub Actions run and environment secrets; resetting the Neon password. Then: merge `cloudflare-port` into `main` and deploy production by hand (migration 0019 first, then the code).
+**Also waiting for you:** the GitHub Actions run and environment secrets; resetting the Neon password. Then: merge `cloudflare-port` into `main` and deploy production by hand (migration 0019 first, then the code).
 
 **After that: session 5**, reports, takedown and the admin foundation.
 
